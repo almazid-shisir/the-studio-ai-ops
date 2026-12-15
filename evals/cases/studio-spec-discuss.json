@@ -1,0 +1,15 @@
+{
+  "skill_name": "studio-spec-discuss",
+  "trigger": {
+    "positive": [
+      { "prompt": "Run Day-1 sequential interview, segment decomposition, and Spec-Only Stop Gate before writing app code", "top_k": 3 },
+      { "prompt": "Freeze contracts, initialize LEARNINGS.md, and lock stage1-gate.json inside AI Studio Build", "top_k": 3 },
+      { "prompt": "Plan Next.js Firebase architecture and lock segments manifest before touching src", "top_k": 3 }
+    ],
+    "negative": [
+      { "prompt": "Run 6-axis code review checking APP_URL redirects and NEXT_PUBLIC leaks", "owner": "studio-code-review" },
+      { "prompt": "Search 14 open-source registries via oss-fetch without license checks", "owner": "studio-oss-hunter" }
+    ]
+  },
+  "evals": [{ "id": 1, "prompt": "Run studio-spec-discuss on a new SaaS dashboard project." }]
+}

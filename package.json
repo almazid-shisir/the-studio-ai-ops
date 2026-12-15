@@ -1,0 +1,19 @@
+{
+  "name": "the-studio-ai-ops",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Spec-driven, anti-hallucination overlay & skill pack engineered natively for Google AI Studio Build Mode (/app/applet, .gemini/skills, pixi /tmp hydration, Playwright verification, and 16 GB GitHub Actions CI).",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "eval": "node scripts/run-evals.mjs --min-rank1 95",
+    "oss-fetch": "node scripts/oss-fetch.mjs",
+    "floor": "node scripts/floor-guard.mjs",
+    "gate": "node scripts/studio-gate.mjs",
+    "goldfish": "node scripts/goldfish-audit.mjs",
+    "setup": "node scripts/init-project.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

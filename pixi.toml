@@ -1,0 +1,16 @@
+[workspace]
+name = "studio-dev-env"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+# Base lightweight tools missing in AI Studio base Debian image (installed via scripts/run-env.sh -> /tmp/studio-env)
+[dependencies]
+jq = "*"
+gh = "*"
+ripgrep = "*"
+sqlite = "*"
+
+# Uncomment ONLY when the project's SPEC.md actually requires them (to protect 4 GiB RAM):
+# python = "3.11.*"
+# uv = "*"
+# cmake = "*"

@@ -1,0 +1,18 @@
+# Runtime & Ephemeral Binary Symlink (NEVER push .pixi binaries to GitHub/Snapshots)
+.pixi
+.gsd/
+node_modules/
+.next/
+dist/
+coverage/
+*.log
+.DS_Store
+
+# Secrets Vault (only .env.example is committed so AI Studio populates Settings -> Secrets)
+.env
+.env.*
+!.env.example
+
+# Explicitly keep .gemini/ skills persisted in snapshots and Git
+!.gemini/
+!.gemini/**

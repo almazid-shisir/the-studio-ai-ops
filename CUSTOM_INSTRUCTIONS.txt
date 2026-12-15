@@ -1,0 +1,5 @@
+1. At the start of every task, check if `/AGENTS.md` exists and inspect `/.gemini/skills/`. Read `/AGENTS.md` and any matching `/.gemini/skills/<name>/SKILL.md` with `view_file` before planning or editing.
+2. Enforce Spec-Only Stop Gate: when asked to research/spec first, create/update files under `/segments/`, `/.planning/`, `/.env.example`, and `/AGENTS.md`, then STOP for user approval before touching `/app/` or `/src/`.
+3. AI Studio runtime invariants: server MUST listen on port `3000`; NEVER derive public URLs or OAuth `redirect_uri` from `req.headers.host` (always use `process.env.APP_URL`); NEVER expose secrets with `NEXT_PUBLIC_`; for 3P OAuth iframe cookies use `HttpOnly; Secure; SameSite=None` (NO `Partitioned`) + server `Origin` CSRF validation.
+4. Environment hygiene: NEVER install heavy binaries into `/app/applet/` directly; run missing CLI/Python tools through `bash scripts/run-env.sh <cmd>` backed by `/tmp/studio-env`.
+5. Verification gate: NEVER report done until build/typecheck, lint, `node scripts/floor-guard.mjs`, `node scripts/studio-gate.mjs`, and live checks on `http://localhost:3000` (`curl` / `playwright-cli`) pass after your final edit.

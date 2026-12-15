@@ -1,0 +1,54 @@
+name: Studio Cloud Factory CI
+
+on:
+  push:
+    branches: [main, 'seg-*']
+  pull_request:
+
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-latest # 4 vCPU, 16 GiB RAM offloaded cloud build
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies (when lockfile exists)
+        if: hashFiles('package-lock.json') != ''
+        run: npm ci
+
+      - name: Install dependencies fallback
+        if: hashFiles('package-lock.json') == '' && hashFiles('package.json') != ''
+        run: npm install
+
+      - name: Floor Guard & Studio Gate
+        run: |
+          if [ -f scripts/floor-guard.mjs ]; then node scripts/floor-guard.mjs --all; fi
+          if [ -f scripts/studio-gate.mjs ]; then node scripts/studio-gate.mjs; fi
+
+      - name: Typecheck
+        if: hashFiles('tsconfig.json') != ''
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: npm run lint --if-present
+
+      - name: Tests
+        run: npm test --if-present
+
+      - name: Production Build
+        run: npm run build --if-present
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+
+      - name: Upload Next.js Standalone Artifact (if built)
+        if: hashFiles('.next/standalone/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: nextjs-standalone-build
+          path: .next/standalone
