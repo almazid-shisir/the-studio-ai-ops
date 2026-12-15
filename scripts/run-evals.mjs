@@ -43,7 +43,7 @@ function termFreq(tokens) {
 export function loadSkills(skillsRoot = SKILLS_DIR) {
   const out = [];
   if (!fs.existsSync(skillsRoot)) return out;
-  for (const entry of fs.readdirSync(skillsRoot, { withFileTypes: true })) {
+  for (const entry of fs.readdirSync(skillsRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     if (!entry.isDirectory()) continue;
     const skillPath = path.join(skillsRoot, entry.name, 'SKILL.md');
     if (!fs.existsSync(skillPath)) continue;
@@ -64,6 +64,10 @@ export function loadSkills(skillsRoot = SKILLS_DIR) {
 export function runTier1And2({ skillsRoot = SKILLS_DIR, casesRoot = CASES_DIR, minRank1 = 95 } = {}) {
   const skills = loadSkills(skillsRoot);
   const errors = [];
+  if (!Number.isFinite(minRank1) || minRank1 < 0 || minRank1 > 100) {
+    errors.push(`Invalid minRank1 threshold: ${minRank1}`);
+    return { ok: false, skills_count: skills.length, total_positive: 0, rank1_pct: 0, errors };
+  }
 
   for (const s of skills) {
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(s.dir)) errors.push(`Tier1: invalid dir "${s.dir}"`);
@@ -115,7 +119,13 @@ export function runTier1And2({ skillsRoot = SKILLS_DIR, casesRoot = CASES_DIR, m
   for (const s of skills) {
     const casePath = path.join(casesRoot, `${s.name}.json`);
     if (!fs.existsSync(casePath)) { errors.push(`Tier2: missing eval case file ${casePath}`); continue; }
-    const data = JSON.parse(fs.readFileSync(casePath, 'utf8'));
+    let data;
+    try {
+      data = JSON.parse(fs.readFileSync(casePath, 'utf8'));
+    } catch (parseErr) {
+      errors.push(`Tier2: invalid JSON in ${casePath}: ${parseErr.message}`);
+      continue;
+    }
     for (const pos of data.trigger?.positive || []) {
       totalPos += 1;
       const qv = vec(termFreq(tokenize(pos.prompt)));
@@ -132,6 +142,9 @@ export function runTier1And2({ skillsRoot = SKILLS_DIR, casesRoot = CASES_DIR, m
       if (ranked[0]?.name === s.name) {
         errors.push(`Tier2 negative false-positive (${s.name}): "${neg.prompt}" ranked #1`);
       }
+      if (neg.owner && names.includes(neg.owner) && ranked[0]?.name !== neg.owner) {
+        errors.push(`Tier2 negative owner miss (${s.name}): expected "${neg.owner}" #1 for "${neg.prompt}", got "${ranked[0]?.name}"`);
+      }
     }
   }
 
@@ -143,8 +156,20 @@ export function runTier1And2({ skillsRoot = SKILLS_DIR, casesRoot = CASES_DIR, m
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
+  let minRank1 = 95;
+  const eqArg = args.find((a) => a.startsWith('--min-rank1='));
   const idxMin = args.indexOf('--min-rank1');
-  const minRank1 = idxMin >= 0 ? Number(args[idxMin + 1] || 95) : 95;
+  if (eqArg) {
+    const raw = eqArg.slice('--min-rank1='.length);
+    minRank1 = raw.trim() === '' ? Number.NaN : Number(raw);
+  } else if (idxMin >= 0) {
+    const raw = args[idxMin + 1];
+    minRank1 = raw === undefined || raw.trim() === '' ? Number.NaN : Number(raw);
+  }
+  if (!Number.isFinite(minRank1) || minRank1 < 0 || minRank1 > 100) {
+    console.error('run-evals: Invalid --min-rank1 value (must be 0..100).');
+    process.exit(1);
+  }
   const res = runTier1And2({ minRank1 });
   console.log(JSON.stringify(res, null, 2));
   if (!res.ok) process.exit(1);

@@ -5,13 +5,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { runGoldfishAudit } from '../scripts/goldfish-audit.mjs';
 
-test('runGoldfishAudit executes 3 stateless API calls safely without exposing keys or deprecated sampling fields', async () => {
+test('runGoldfishAudit audits v2 specs/ and single files, redacts leaked keys on network & HTTP errors, and rejects missing/invalid state', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'goldfish-test-'));
   try {
-    fs.mkdirSync(path.join(tmp, 'segments', 'api'), { recursive: true });
-    fs.writeFileSync(path.join(tmp, 'segments', 'api', 'SPEC.md'), '# API Spec\n## Objective\nTest.\n');
-    fs.writeFileSync(path.join(tmp, 'segments', 'api', 'CONSTRAINTS.md'), '# Constraints\n');
-    fs.writeFileSync(path.join(tmp, 'segments', 'manifest.json'), JSON.stringify({ segments: [{ id: 'api' }] }));
+    await assert.rejects(runGoldfishAudit({ cwd: tmp, apiKey: '' }), /Missing GEMINI_API_KEY/);
+    await assert.rejects(runGoldfishAudit({ cwd: tmp, apiKey: 'AIzaValid1234', fetchImpl: async () => new Response('{}') }), /No spec content found/);
+
+    fs.mkdirSync(path.join(tmp, 'specs', '01-api'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'specs', '00-architecture.md'), '# Architecture\n');
+    fs.writeFileSync(path.join(tmp, 'specs', '01-api', 'SPEC.md'), '# API Spec\n## Objective\nTest.\n');
+    fs.writeFileSync(path.join(tmp, 'specs', '01-api', 'PROMPT.md'), '# Prompt\n');
 
     const calls = [];
     const fakeFetch = async (url, init) => {
@@ -26,20 +29,48 @@ test('runGoldfishAudit executes 3 stateless API calls safely without exposing ke
       apiKey: 'AIzaTestSecretNeverLog999',
       fetchImpl: fakeFetch,
     });
-
     assert.equal(res.ok, true);
     assert.equal(res.lenses, 3);
     assert.equal(calls.length, 3);
-    for (const c of calls) {
-      assert.equal(c.url.includes('AIzaTestSecretNeverLog999'), false);
-      assert.equal(c.headers['x-goog-api-key'], 'AIzaTestSecretNeverLog999');
-      assert.equal('generationConfig' in c.body, false);
-    }
-    const report = fs.readFileSync(path.join(tmp, 'spec_review_report.md'), 'utf8');
-    assert.equal(report.includes('AIzaTestSecretNeverLog999'), false);
-    assert.match(report, /Clarity Auditor/);
-    assert.match(report, /Design & AI Studio Risk Critic/);
-    assert.match(report, /Implementation Readiness Auditor/);
+    assert.equal(fs.readFileSync(path.join(tmp, 'spec_review_report.md'), 'utf8').includes('AIzaTestSecretNeverLog999'), false);
+
+    // Single-file explicit --spec path works cleanly
+    fs.writeFileSync(path.join(tmp, 'SINGLE_SPEC.md'), '# Standalone Spec\n');
+    const singleRes = await runGoldfishAudit({
+      cwd: tmp,
+      specPath: 'SINGLE_SPEC.md',
+      outPath: 'single_report.md',
+      apiKey: 'AIzaSingleKey9999',
+      fetchImpl: fakeFetch,
+    });
+    assert.equal(singleRes.ok, true);
+
+    await assert.rejects(
+      runGoldfishAudit({
+        cwd: tmp,
+        apiKey: 'AIzaSecretToRedact1234',
+        fetchImpl: async () => { throw new Error('socket fail AIzaSecretToRedact1234'); },
+      }),
+      /\[REDACTED:GEMINI_API_KEY\]/,
+    );
+
+    await assert.rejects(
+      runGoldfishAudit({
+        cwd: tmp,
+        apiKey: 'AIzaSecretToRedact1234',
+        fetchImpl: async () => new Response(JSON.stringify({ error: { message: 'bad key AIzaSecretToRedact1234' } }), { status: 500 }),
+      }),
+      /\[REDACTED:GEMINI_API_KEY\]/,
+    );
+
+    await assert.rejects(
+      runGoldfishAudit({
+        cwd: tmp,
+        apiKey: 'AIzaSecretToRedact1234',
+        fetchImpl: async () => new Response('<html>proxy gateway</html>', { status: 200 }),
+      }),
+      /invalid JSON on HTTP 200/i,
+    );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

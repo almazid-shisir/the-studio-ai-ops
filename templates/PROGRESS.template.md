@@ -10,4 +10,4 @@
 ## Slice Queue
 | Slice ID | Folder | `depends_on` | Status (`PENDING`/`IN_PROGRESS`/`DONE`) | Verified Summary |
 |---|---|---|---|---|
-| `00-arch` | `specs/00-architecture.md` | `-` | `PENDING` | - |
+| `00-arch` | `specs/00-architecture.md` | `-` | `DONE` | Set by `studio-bootstrap` once architecture contract is written |

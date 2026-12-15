@@ -21,7 +21,7 @@ Distilled from AI Rulebook's `code-reviewer` and `security-reviewer` mandates: t
 3. **Trace Code Paths & Test Validity (`No Trusting Green Blindly`):**
    - Inspect error paths, realistic hostile inputs (`..` traversal, `&` query params, empty payloads, invalid `Origin` headers, slow/403 upstream responses), and producer-consumer schema alignment.
    - Audit tests themselves: *would each test ACTUALLY fail if the production logic were broken?* Flag tautological tests or mocked happy-path-only assertions.
-   - Audit AI Studio Auth/Proxy rules: `process.env.APP_URL` for `redirect_uri`, `window.open(providerAuthUrl)` directly, `HttpOnly; Secure; SameSite=None` (NEVER `Partitioned`), constant-time `state` cookie, and `Origin === new URL(process.env.APP_URL).origin` on state-mutating endpoints.
+   - Audit AI Studio Auth/Proxy rules: `process.env.APP_URL` for `redirect_uri` & redirects (never `req.headers.host`, `req.url`, or `nextUrl.origin`), `window.open('/api/auth/start')` first-party `oauth_state` flow, strict `APP_URL` `targetOrigin`/`event.origin` on `window.opener.postMessage` + memory-only bearer fallback when iframe cookies are blocked, `HttpOnly; SameSite=None; Secure` (`SameSite=Lax` without `Secure` for plain-HTTP non-prod loopback, NEVER `Partitioned`), fail-closed production `APP_URL`, and `403` rejection on absent/`'null'`/external `Origin` (allowing loopback `http://localhost:3000` / `http://127.0.0.1:3000` strictly when `NODE_ENV !== 'production'`).
 4. **Deliver Ranked Verdict:**
    - Verdict: `PASS` | `CHANGES NEEDED` with exact `file:line`, failure scenario, severity (`[Blocker]`, `[Major]`, `[Nit]`), and smallest fix—repeated pattern listed once with all locations.
 

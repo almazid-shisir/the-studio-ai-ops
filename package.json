@@ -7,7 +7,6 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "eval": "node scripts/run-evals.mjs --min-rank1 95",
-    "oss-fetch": "node scripts/oss-fetch.mjs",
     "floor": "node scripts/floor-guard.mjs --all",
     "gate": "node scripts/studio-gate.mjs",
     "checks": "node scripts/checks-before-coding.mjs",

@@ -7,7 +7,7 @@
  * Uses GEMINI_API_KEY from environment/Secrets (never logs keys).
  *
  * Usage:
- *   node scripts/goldfish-audit.mjs [--spec segments/core/SPEC.md] [--out spec_review_report.md] [--model gemini-3.5-flash-lite]
+ *   node scripts/goldfish-audit.mjs [--spec specs/] [--out spec_review_report.md] [--model gemini-3.5-flash-lite]
  */
 
 import fs from 'node:fs';
@@ -27,7 +27,7 @@ function redactKey(msg, apiKey) {
 
 async function callGeminiStateless({ model, apiKey, systemInstruction, userPrompt, fetchImpl }) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const res = await fetchImpl(url, {
+  const init = {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -37,8 +37,26 @@ async function callGeminiStateless({ model, apiKey, systemInstruction, userPromp
       systemInstruction: { parts: [{ text: systemInstruction }] },
       contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
     }),
-  });
-  const data = await res.json().catch(() => ({}));
+  };
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    init.signal = AbortSignal.timeout(60000);
+  }
+  let res;
+  try {
+    res = await fetchImpl(url, init);
+  } catch (err) {
+    throw new Error(redactKey(`Gemini API network error: ${err.message}`, apiKey));
+  }
+  const rawBody = await res.text().catch(() => '');
+  let data = {};
+  if (rawBody.trim()) {
+    try {
+      data = JSON.parse(rawBody);
+    } catch (parseErr) {
+      void parseErr;
+      if (res.ok) throw new Error(redactKey('Gemini API returned invalid JSON on HTTP 200', apiKey));
+    }
+  }
   if (!res.ok) {
     throw new Error(redactKey(`Gemini API HTTP ${res.status}: ${data?.error?.message || 'Request failed'}`, apiKey));
   }
@@ -57,30 +75,39 @@ export async function runGoldfishAudit({
     throw new Error('Missing GEMINI_API_KEY. Set it in Settings -> Secrets or env before running goldfish-audit.');
   }
 
-  const targetSpec = path.resolve(cwd, specPath || 'segments');
+  const defaultTarget = fs.existsSync(path.join(cwd, 'specs'))
+    ? 'specs'
+    : fs.existsSync(path.join(cwd, 'SPEC.md'))
+      ? 'SPEC.md'
+      : 'segments';
+  const targetSpec = path.resolve(cwd, specPath || defaultTarget);
   let specText = '';
   let constraintsText = '';
 
   if (fs.existsSync(targetSpec) && fs.statSync(targetSpec).isDirectory()) {
     const specs = [];
     const cons = [];
-    for (const entry of fs.readdirSync(targetSpec, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name.startsWith('_')) continue;
+    const archFile = path.join(targetSpec, '00-architecture.md');
+    if (fs.existsSync(archFile)) specs.push(`<!-- 00-architecture.md -->\n${fs.readFileSync(archFile, 'utf8')}`);
+    for (const entry of fs.readdirSync(targetSpec, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isDirectory() || entry.name.startsWith('_') || entry.name.startsWith('.')) continue;
       const sp = path.join(targetSpec, entry.name, 'SPEC.md');
+      const pp = path.join(targetSpec, entry.name, 'PROMPT.md');
       const cp = path.join(targetSpec, entry.name, 'CONSTRAINTS.md');
       if (fs.existsSync(sp)) specs.push(`<!-- ${entry.name}/SPEC.md -->\n${fs.readFileSync(sp, 'utf8')}`);
+      if (fs.existsSync(pp)) cons.push(`<!-- ${entry.name}/PROMPT.md -->\n${fs.readFileSync(pp, 'utf8')}`);
       if (fs.existsSync(cp)) cons.push(`<!-- ${entry.name}/CONSTRAINTS.md -->\n${fs.readFileSync(cp, 'utf8')}`);
     }
     specText = specs.join('\n\n---\n\n');
     constraintsText = cons.join('\n\n---\n\n');
   } else {
     specText = readSafe(targetSpec);
-    constraintsText = readSafe(path.join(path.dirname(targetSpec), 'CONSTRAINTS.md'));
+    constraintsText = readSafe(path.join(path.dirname(targetSpec), 'CONSTRAINTS.md')) || readSafe(path.join(path.dirname(targetSpec), 'PROMPT.md'));
   }
 
   if (!specText.trim()) throw new Error(`No spec content found at ${targetSpec}`);
 
-  const manifestText = readSafe(path.join(cwd, 'segments', 'manifest.json'));
+  const manifestText = readSafe(path.join(cwd, 'specs', 'manifest.json')) || readSafe(path.join(cwd, 'segments', 'manifest.json'));
   const contractsDir = path.join(cwd, 'segments', '_contracts');
   const contractsText = fs.existsSync(contractsDir)
     ? fs.readdirSync(contractsDir).filter((f) => f.endsWith('.md')).map((f) => `<!-- _contracts/${f} -->\n${readSafe(path.join(contractsDir, f))}`).join('\n\n')
@@ -100,7 +127,7 @@ export async function runGoldfishAudit({
     {
       name: 'Implementation Readiness Auditor',
       system: 'You are a Pragmatic Tech Lead verifying whether an implementer can build this without guessing. Check runnable build_cmd/test_cmd, disjoint owned_paths, pinned OSS URLs (never check software licenses), and concrete error/acceptance behavior. Classify as [Blocker], [Major], or [Nit].',
-      prompt: `SPEC:\n${specText}\n\nCONSTRAINTS:\n${constraintsText}\n\nMANIFEST:\n${manifestText}`,
+      prompt: `SPEC:\n${specText}\n\nCONSTRAINTS:\n${constraintsText}\n\nMANIFEST:\n${manifestText}\n\nCONTRACTS:\n${contractsText}`,
     },
   ];
 
@@ -126,9 +153,16 @@ export async function runGoldfishAudit({
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('Usage: node scripts/goldfish-audit.mjs [--spec specs/] [--out spec_review_report.md] [--model gemini-3.5-flash-lite]');
+    process.exit(0);
+  }
   const flag = (name) => {
     const idx = args.indexOf(name);
-    return idx >= 0 ? args[idx + 1] : undefined;
+    if (idx < 0) return undefined;
+    const val = args[idx + 1];
+    if (!val || val.startsWith('-')) throw new Error(`${name} requires a non-flag value`);
+    return val;
   };
   try {
     const res = await runGoldfishAudit({

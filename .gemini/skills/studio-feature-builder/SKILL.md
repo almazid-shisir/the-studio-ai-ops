@@ -14,21 +14,20 @@ Implements one vertical feature slice (`specs/0X-<slice>/`) at production qualit
 - **Do NOT use** to fix a reported runtime regression without reproduction (use `studio-bug-fixer`) or approve your own final release claims without `studio-claim-verifier`.
 
 ## Workflow
-1. **Restate & Hydrate Environment:**
-   - Run `bash scripts/run-env.sh --sync-only` (and `bash scripts/setup-system.sh` if container recycled and native apt deps exist).
+1. **Restate & Read-Only Inspect (Before Mutating Anything):**
    - Read `AGENTS.md`, `PROGRESS.md`, `specs/00-architecture.md`, and the active `specs/0X-<slice>/SPEC.md`. Restate goal, `owned_paths`, explicit non-goals, and constraints concisely.
-2. **Inspect Read-Only & Run `checks-before-coding`:**
-   - Read target files, callers, and existing shared helpers BEFORE editing (`Chesterton's Fence`).
-   - Run `node scripts/checks-before-coding.mjs <owned_paths>` to pull every `REVIEW.md` rule triggered by the files you plan to touch. Answer each item upfront in your plan.
-3. **Plan First, Then Small Chunks (`One File at a Time`):**
-   - In **Plan mode** (or before coding), state exact file changes, thin OSS adapter wrapper (`lib/adapters/*`), validation rules (`zod`), and test plan. Wait for approval if in Plan mode.
-   - Edit ONE logical file at a time. Reuse existing helpers—never write a second copy of existing protocol/auth/DB logic.
-   - Keep external connections/listeners off by default or bound to loopback (`127.0.0.1`) and port `3000`; always read `process.env.APP_URL` for public URLs/OAuth redirects.
-4. **TDD & Incremental Checks:**
+   - Read target files, callers, and existing shared helpers BEFORE planning edits (`Chesterton's Fence`).
+   - Run read-only `node scripts/checks-before-coding.mjs <owned_paths>` to pull every `REVIEW.md` rule triggered by the files you plan to touch. Answer each item upfront in your plan.
+2. **Plan First, Wait for Approval, Then Hydrate & Build in Small Chunks:**
+   - In **Plan mode**, state exact file changes, thin OSS adapter wrapper (`lib/adapters/*`), validation rules (`zod`), and test plan. STOP and wait for user approval before running install/setup commands or editing files.
+   - Upon approval (`Execute`), hydrate environment first (`bash scripts/run-env.sh --sync-only`, using `--update-lock --sync-only` if `pixi.toml` changed, plus `bash scripts/setup-system.sh` if container recycled and native apt deps exist).
+   - Edit ONE logical file at a time inside active `owned_paths`. Reuse existing helpers—never duplicate protocol/auth/DB logic.
+   - Bind internal listeners to loopback (`127.0.0.1`) and port `3000`; always read `process.env.APP_URL` for public URLs/OAuth redirects.
+3. **TDD & Incremental Checks:**
    - Write failing tests (`RED`) covering happy paths, `400`/`403` invalid inputs, and realistic edge cases (`&`, long non-ASCII, empty payloads) before finalizing code (`GREEN`).
-   - Use isolated throwaway test folders/databases—never user or shared state. If the same check fails **3 rounds in a row**, STOP (`Three Strikes`), log root cause + exact commands in `LEARNINGS.md`, and escalate.
-5. **Pre-Handoff Hygiene:**
-   - Run `node scripts/floor-guard.mjs --all`, `npx tsc --noEmit`, `npm run lint`, and tests. Update `PROGRESS.md` ONLY after `studio-claim-verifier` passes.
+   - Use isolated throwaway test folders or `@electric-sql/pglite` (Postgres + Drizzle)—never user or shared DBs. If the same check fails **3 rounds in a row**, STOP (`Three Strikes`), log root cause + exact commands in `LEARNINGS.md`, and escalate.
+4. **Pre-Handoff Hygiene:**
+   - Run `npm run ops:verify` (`floor-guard`, `studio-gate`, `lint`, `test`) and `npx tsc --noEmit`. Do NOT run heavy `npm run build` over an active `:3000` dev server inside the 4 GiB container. Update `PROGRESS.md` ONLY after `studio-claim-verifier` passes.
 
 ## Common Rationalizations
 | Rationalization | Reality |
@@ -45,4 +44,4 @@ Implements one vertical feature slice (`specs/0X-<slice>/`) at production qualit
 ## Verification
 - [ ] `node scripts/checks-before-coding.mjs` checklist items addressed in implementation
 - [ ] Only files inside active `owned_paths` (plus tests & `PROGRESS.md`) were touched
-- [ ] `node scripts/floor-guard.mjs --all`, `npx tsc --noEmit`, `npm run lint`, and unit tests pass after final edit
+- [ ] `node scripts/floor-guard.mjs --all`, `npx tsc --noEmit`, `npm run lint --if-present`, and unit tests pass after final edit

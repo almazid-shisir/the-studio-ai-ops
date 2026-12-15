@@ -4,7 +4,12 @@
 node_modules/
 .next/
 dist/
+out/
+build/
 coverage/
+.playwright-cli/
+playwright-report/
+test-results/
 __pycache__/
 *.pyc
 *.log
@@ -14,10 +19,11 @@ __pycache__/
 !gemini-web-skills/dist/
 !gemini-web-skills/dist/*.zip
 
-# Secrets Vault (only .env.example is committed so AI Studio populates Settings -> Secrets)
+# Secrets Vault (only .env.example and clean target template are committed)
 .env
 .env.*
 !.env.example
+!templates/.env.example.template
 
 # Explicitly keep .gemini/ skills persisted in snapshots and Git
 !.gemini/

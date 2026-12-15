@@ -22,7 +22,7 @@ Full-cycle AI-driven software engineering ecosystem combining **Gemini Web Pro**
 
 3. **Stage 3 — AI Studio Session 2..N (Fresh GitHub-Imported Feature Builders):**
    - `.gemini/skills/`: `studio-bootstrap`, `studio-feature-builder`, `studio-bug-fixer`, `studio-ui-craft`, `studio-simplify`, `studio-code-review`, `studio-claim-verifier` (distilled from `anefzaoui/ai-rulebook` & `agent-prompt-book`).
-   - **Mechanical Hooks:** `scripts/checks-before-coding.mjs` (`REVIEW.md` triggers), `scripts/floor-guard.mjs` (catch `@ts-ignore`, `.skip`, `// TODO:`, `// ... rest of`, private keys, `/home/...` leaks, invisible control chars, `NEXT_PUBLIC_*` secrets, `req.headers.host` redirects, `SameSite=None` + `Partitioned` cookies), `scripts/studio-gate.mjs`, and `package.json` `prebuild` + `ops:verify`.
+   - **Mechanical Hooks:** `scripts/checks-before-coding.mjs` (`REVIEW.md` triggers), `scripts/floor-guard.mjs` (catch `@ts-ignore`, `.skip`, `// TODO:`, `# TODO:`, `// ... rest of`, private keys, `/home/...` leaks, Trojan-Source invisible control chars while allowing Bengali `ZWNJ`/`ZWJ`, `NEXT_PUBLIC_*`/`VITE_*`/`REACT_APP_*` secrets, `req.headers.host` redirects, `SameSite=None` + `Partitioned` cookies), `scripts/studio-gate.mjs`, and `package.json` `prebuild` + `ops:verify`.
    - **Cloud CI (`.github/workflows/ci.yml`):** Offloads full `16 GiB RAM` `npm run build`, typecheck, lint, tests, and gate verification on every GitHub Sync.
 
 ---

@@ -29,6 +29,7 @@ import urllib.request
 from typing import Any, Callable
 
 DEFAULT_TIMEOUT = 10.0
+MAX_HTTP_BYTES = 2 * 1024 * 1024
 SUSPICIOUS_SCRIPT_RE = re.compile(
     r"\b(curl|wget|bash\s+-c|sh\s+-c|powershell|Invoke-WebRequest|eval\(|base64\s+-d)\b",
     re.IGNORECASE,
@@ -40,13 +41,41 @@ SECRET_ENV_KEYS = (
     "SWH_TOKEN",
     "SOURCEGRAPH_ACCESS_TOKEN",
 )
+SECRET_KEY_SUFFIX_RE = re.compile(r"(?:_TOKEN|_KEY|_SECRET|_PASSWORD)$", re.IGNORECASE)
+INJECTION_PATTERNS = (
+    re.compile(r"<!--[\s\S]*?-->", re.DOTALL),
+    re.compile(r"<(script|style)[^>]*>[\s\S]*?</\1>", re.IGNORECASE | re.DOTALL),
+    re.compile(r"</?(?:EXTREMELY_IMPORTANT|system|instructions?)[^>]*>", re.IGNORECASE),
+    re.compile(r"<[^>]+>"),
+    re.compile(r"(?im)(?:\bignore\s+(?:all\s+)?previous\s+instructions?\b|\byou\s+are\s+now\b|\bsystem\s*:)[^\n]*"),
+)
+DANGEROUS_CTRL_RE = re.compile(r"[\u061C\u200B\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF\uFFFD]")
+
+
+def sanitize_text(text: str) -> str:
+    """Strip HTML/scripts, prompt-injection directives, and Trojan-Source invisible controls."""
+    cleaned = DANGEROUS_CTRL_RE.sub("", str(text or ""))
+    for pat in INJECTION_PATTERNS:
+        cleaned = pat.sub(" ", cleaned)
+    return re.sub(r"[ \t]+", " ", cleaned).strip()
+
+
+def sanitize_value(val: Any) -> Any:
+    if isinstance(val, str):
+        return sanitize_text(val)
+    if isinstance(val, list):
+        return [sanitize_value(v) for v in val]
+    if isinstance(val, dict):
+        return {sanitize_text(str(k)): sanitize_value(v) for k, v in val.items()}
+    return val
 
 
 def redact_secrets(text: str, env: dict[str, str] | None = None) -> str:
-    """Mask any configured token values before writing output or errors."""
+    """Mask any configured token/secret values before writing output or errors."""
     out = str(text or "")
     source = env if env is not None else os.environ
-    for key in SECRET_ENV_KEYS:
+    secret_keys = set(SECRET_ENV_KEYS) | {k for k in source if SECRET_KEY_SUFFIX_RE.search(k)}
+    for key in sorted(secret_keys):
         val = source.get(key, "")
         if val and len(val) >= 4:
             out = out.replace(val, f"[REDACTED:{key}]")
@@ -75,13 +104,15 @@ def http_request(
     req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
+            raw_bytes = resp.read(MAX_HTTP_BYTES + 1)
+            raw = raw_bytes[:MAX_HTTP_BYTES].decode("utf-8", errors="replace")
             latency = round((time.monotonic() - t0) * 1000)
             parsed = None
-            try:
-                parsed = json.loads(raw) if raw.strip() else None
-            except json.JSONDecodeError:
-                parsed = None
+            if len(raw_bytes) <= MAX_HTTP_BYTES:
+                try:
+                    parsed = json.loads(raw) if raw.strip() else None
+                except json.JSONDecodeError:
+                    parsed = None
             return {
                 "ok": 200 <= resp.status < 400,
                 "status": resp.status,
@@ -92,9 +123,14 @@ def http_request(
     except urllib.error.HTTPError as err:
         raw = ""
         try:
-            raw = err.read().decode("utf-8", errors="replace")
+            raw = err.read(MAX_HTTP_BYTES).decode("utf-8", errors="replace")
         except Exception:
             pass
+        finally:
+            try:
+                err.close()
+            except Exception:
+                pass
         return {
             "ok": False,
             "status": err.code,
@@ -116,19 +152,34 @@ def http_request(
 
 def norm_candidate(source: str, **fields: Any) -> dict[str, Any]:
     """Normalize search result fields (explicitly omitting any software license data)."""
-    summary = str(fields.get("summary") or "").strip().replace("\n", " ")[:220]
+    summary = sanitize_text(str(fields.get("summary") or "").replace("\n", " "))[:220]
+    clean_url = lambda u: sanitize_text(str(u)) if u else None
+    clean_flags = [sanitize_text(str(f)) for f in (fields.get("flags") or []) if sanitize_text(str(f))]
     return {
         "source": source,
-        "id": str(fields.get("id") or ""),
-        "name": str(fields.get("name") or ""),
-        "repo_url": fields.get("repo_url"),
-        "package_url": fields.get("package_url"),
-        "pinned_ref": fields.get("pinned_ref"),
+        "id": sanitize_text(str(fields.get("id") or "")),
+        "name": sanitize_text(str(fields.get("name") or "")),
+        "repo_url": clean_url(fields.get("repo_url")),
+        "package_url": clean_url(fields.get("package_url")),
+        "pinned_ref": clean_url(fields.get("pinned_ref")),
         "score_metric": fields.get("score_metric") or 0,
-        "last_updated": fields.get("last_updated"),
+        "last_updated": clean_url(fields.get("last_updated")),
         "summary": summary,
-        "flags": list(fields.get("flags") or []),
+        "flags": clean_flags,
     }
+
+
+def _err_res(r: dict[str, Any], *, not_found_ok: bool = False, extra_rate_codes: tuple[int, ...] = (), auth_codes: tuple[int, ...] = ()) -> dict[str, Any]:
+    code = r["status"]
+    if not_found_ok and code == 404:
+        st = "ok"
+    elif code in auth_codes:
+        st = "auth_missing"
+    elif code == 429 or code in extra_rate_codes:
+        st = "rate_limited"
+    else:
+        st = "error"
+    return {"status": st, "http_status": code, "latency_ms": r["latency_ms"], "error": r.get("error"), "candidates": []}
 
 
 def _dig(obj: Any, *keys: str) -> Any:
@@ -141,65 +192,92 @@ def _dig(obj: Any, *keys: str) -> Any:
     return cur
 
 
-def first_token(query: str) -> str:
-    parts = query.strip().split()
-    return parts[0].lower() if parts else ""
+def package_slug_candidates(query: str) -> list[str]:
+    parts = [p.lower() for p in query.strip().split() if p]
+    if not parts:
+        return []
+    return ["-".join(parts)]
 
 
 def search_depsdev(query: str, opts: dict[str, Any]) -> dict[str, Any]:
     sys_map = {"npm": "NPM", "pypi": "PYPI", "cargo": "CARGO", "go": "GO"}
-    sys_name = sys_map.get(opts["ecosystem"], "NPM")
-    pkg = first_token(query)
-    if not pkg:
+    ecos = list(sys_map.keys()) if opts["ecosystem"] == "all" else [opts["ecosystem"] if opts["ecosystem"] in sys_map else "npm"]
+    slugs = package_slug_candidates(query)
+    if not slugs:
         return {"status": "ok", "http_status": 0, "latency_ms": 0, "candidates": []}
-    url = f"https://api.deps.dev/v3/systems/{sys_name}/packages/{urllib.parse.quote(pkg, safe='')}"
-    r = http_request(url, timeout=opts["timeout"], env=opts["env"])
-    if not r["ok"] or not isinstance(r["json"], dict):
-        st = "ok" if r["status"] == 404 else ("rate_limited" if r["status"] == 429 else "error")
-        return {"status": st, "http_status": r["status"], "latency_ms": r["latency_ms"], "candidates": []}
-    versions = r["json"].get("versions") or []
-    latest = versions[-1] if versions else None
-    cands = []
-    if latest:
-        ver = (latest.get("versionKey") or {}).get("version")
-        cands.append(
-            norm_candidate(
-                "depsdev",
-                id=f"{sys_name}/{pkg}",
-                name=f"{sys_name}:{pkg}",
-                package_url=f"https://deps.dev/{sys_name.lower()}/{urllib.parse.quote(pkg, safe='')}",
-                pinned_ref=ver,
-                last_updated=latest.get("publishedAt"),
-                summary=f"deps.dev indexed package ({len(versions)} versions)",
+    pkg = slugs[0]
+    cands: list[dict[str, Any]] = []
+    last_r: dict[str, Any] = {"status": 404, "latency_ms": 0, "ok": False, "json": None}
+    err_r: dict[str, Any] | None = None
+    for eco_key in ecos:
+        sys_name = sys_map[eco_key]
+        url = f"https://api.deps.dev/v3/systems/{sys_name}/packages/{urllib.parse.quote(pkg, safe='')}"
+        r = http_request(url, timeout=opts["timeout"], env=opts["env"])
+        last_r = r
+        if not r["ok"] and r["status"] != 404 and err_r is None:
+            err_r = r
+        if not r["ok"] or not isinstance(r["json"], dict):
+            continue
+        versions = r["json"].get("versions") or []
+        latest = next((v for v in versions if v.get("isDefault")), None) or (versions[-1] if versions else None)
+        if latest:
+            ver = (latest.get("versionKey") or {}).get("version")
+            cands.append(
+                norm_candidate(
+                    "depsdev",
+                    id=f"{sys_name}/{pkg}",
+                    name=f"{sys_name}:{pkg}",
+                    package_url=f"https://deps.dev/{sys_name.lower()}/{urllib.parse.quote(pkg, safe='')}",
+                    pinned_ref=ver,
+                    last_updated=latest.get("publishedAt"),
+                    summary=f"deps.dev indexed package ({len(versions)} versions)",
+                )
             )
-        )
-    return {"status": "ok", "http_status": r["status"], "latency_ms": r["latency_ms"], "candidates": cands}
+    if not cands:
+        rep_r = err_r if err_r is not None else last_r
+        if not rep_r["ok"]:
+            return _err_res(rep_r, not_found_ok=True)
+    return {"status": "ok", "http_status": last_r["status"], "latency_ms": last_r["latency_ms"], "candidates": cands}
 
 
 def search_ecosystems(query: str, opts: dict[str, Any]) -> dict[str, Any]:
     eco_map = {"npm": "npmjs.org", "pypi": "pypi.org", "cargo": "crates.io", "go": "proxy.golang.org"}
-    reg = eco_map.get(opts["ecosystem"], "npmjs.org")
-    pkg = first_token(query)
-    if not pkg:
+    ecos = list(eco_map.keys()) if opts["ecosystem"] == "all" else [opts["ecosystem"] if opts["ecosystem"] in eco_map else "npm"]
+    slugs = package_slug_candidates(query)
+    if not slugs:
         return {"status": "ok", "http_status": 0, "latency_ms": 0, "candidates": []}
-    url = f"https://packages.ecosyste.ms/api/v1/registries/{reg}/packages/{urllib.parse.quote(pkg, safe='')}"
-    r = http_request(url, timeout=opts["timeout"], env=opts["env"])
-    if not r["ok"] or not isinstance(r["json"], dict):
-        st = "ok" if r["status"] == 404 else ("rate_limited" if r["status"] == 429 else "error")
-        return {"status": st, "http_status": r["status"], "latency_ms": r["latency_ms"], "candidates": []}
-    d = r["json"]
-    cand = norm_candidate(
-        "ecosystems",
-        id=f"{reg}/{d.get('name') or pkg}",
-        name=d.get("name") or pkg,
-        repo_url=d.get("repository_url") or d.get("homepage"),
-        package_url=d.get("registry_url"),
-        pinned_ref=d.get("latest_release_number"),
-        score_metric=d.get("downloads") or d.get("dependent_packages_count") or 0,
-        last_updated=d.get("latest_release_published_at"),
-        summary=d.get("description") or "",
-    )
-    return {"status": "ok", "http_status": r["status"], "latency_ms": r["latency_ms"], "candidates": [cand]}
+    pkg = slugs[0]
+    cands: list[dict[str, Any]] = []
+    last_r: dict[str, Any] = {"status": 404, "latency_ms": 0, "ok": False, "json": None}
+    err_r: dict[str, Any] | None = None
+    for eco_key in ecos:
+        reg = eco_map[eco_key]
+        url = f"https://packages.ecosyste.ms/api/v1/registries/{reg}/packages/{urllib.parse.quote(pkg, safe='')}"
+        r = http_request(url, timeout=opts["timeout"], env=opts["env"])
+        last_r = r
+        if not r["ok"] and r["status"] != 404 and err_r is None:
+            err_r = r
+        if not r["ok"] or not isinstance(r["json"], dict):
+            continue
+        d = r["json"]
+        cands.append(
+            norm_candidate(
+                "ecosystems",
+                id=f"{reg}/{d.get('name') or pkg}",
+                name=d.get("name") or pkg,
+                repo_url=d.get("repository_url") or d.get("homepage"),
+                package_url=d.get("registry_url"),
+                pinned_ref=d.get("latest_release_number"),
+                score_metric=d.get("downloads") or d.get("dependent_packages_count") or 0,
+                last_updated=d.get("latest_release_published_at"),
+                summary=d.get("description") or "",
+            )
+        )
+    if not cands:
+        rep_r = err_r if err_r is not None else last_r
+        if not rep_r["ok"]:
+            return _err_res(rep_r, not_found_ok=True)
+    return {"status": "ok", "http_status": last_r["status"], "latency_ms": last_r["latency_ms"], "candidates": cands}
 
 
 def search_npm(query: str, opts: dict[str, Any]) -> dict[str, Any]:
@@ -207,7 +285,7 @@ def search_npm(query: str, opts: dict[str, Any]) -> dict[str, Any]:
     r = http_request(url, timeout=opts["timeout"], env=opts["env"])
     objs = (r["json"] or {}).get("objects") if isinstance(r["json"], dict) else None
     if not r["ok"] or not isinstance(objs, list):
-        return {"status": "error", "http_status": r["status"], "latency_ms": r["latency_ms"], "candidates": []}
+        return _err_res(r)
     cands = []
     for obj in objs[: opts["limit"]]:
         pkg = obj.get("package") or {}
@@ -233,15 +311,18 @@ def search_npm(query: str, opts: dict[str, Any]) -> dict[str, Any]:
 
 
 def search_pypi(query: str, opts: dict[str, Any]) -> dict[str, Any]:
-    pkg = first_token(query)
-    if not pkg:
+    slugs = package_slug_candidates(query)
+    if not slugs:
         return {"status": "ok", "http_status": 0, "latency_ms": 0, "candidates": []}
-    url = f"https://pypi.org/pypi/{urllib.parse.quote(pkg, safe='')}/json"
-    r = http_request(url, timeout=opts["timeout"], env=opts["env"])
+    r: dict[str, Any] = {"status": 404, "latency_ms": 0, "ok": False, "json": None}
+    for cand_slug in slugs:
+        url = f"https://pypi.org/pypi/{urllib.parse.quote(cand_slug, safe='')}/json"
+        r = http_request(url, timeout=opts["timeout"], env=opts["env"])
+        if r["ok"] and isinstance(r["json"], dict):
+            break
     info = (r["json"] or {}).get("info") if isinstance(r["json"], dict) else None
     if not r["ok"] or not isinstance(info, dict):
-        st = "ok" if r["status"] == 404 else "error"
-        return {"status": st, "http_status": r["status"], "latency_ms": r["latency_ms"], "candidates": []}
+        return _err_res(r, not_found_ok=True)
     proj_urls = info.get("project_urls") or {}
     repo = proj_urls.get("Source") or proj_urls.get("Repository") or info.get("home_page")
     cand = norm_candidate(
@@ -261,7 +342,7 @@ def search_crates(query: str, opts: dict[str, Any]) -> dict[str, Any]:
     r = http_request(url, timeout=opts["timeout"], env=opts["env"])
     crates = (r["json"] or {}).get("crates") if isinstance(r["json"], dict) else None
     if not r["ok"] or not isinstance(crates, list):
-        return {"status": "error", "http_status": r["status"], "latency_ms": r["latency_ms"], "candidates": []}
+        return _err_res(r)
     cands = [
         norm_candidate(
             "crates",
@@ -288,8 +369,7 @@ def search_github(query: str, opts: dict[str, Any]) -> dict[str, Any]:
     r = http_request(url, headers=headers, timeout=opts["timeout"], env=opts["env"])
     items = (r["json"] or {}).get("items") if isinstance(r["json"], dict) else None
     if not r["ok"] or not isinstance(items, list):
-        st = "rate_limited" if r["status"] in (403, 429) else "error"
-        return {"status": st, "http_status": r["status"], "latency_ms": r["latency_ms"], "candidates": []}
+        return _err_res(r, extra_rate_codes=(403,))
     cands = [
         norm_candidate(
             "github",
@@ -314,8 +394,7 @@ def search_gitlab(query: str, opts: dict[str, Any]) -> dict[str, Any]:
     url = f"https://gitlab.com/api/v4/projects?search={urllib.parse.quote(query)}&order_by=star_count&sort=desc&per_page={opts['limit']}"
     r = http_request(url, headers=headers, timeout=opts["timeout"], env=opts["env"])
     if not r["ok"] or not isinstance(r["json"], list):
-        st = "rate_limited" if r["status"] == 429 else "error"
-        return {"status": st, "http_status": r["status"], "latency_ms": r["latency_ms"], "candidates": []}
+        return _err_res(r)
     cands = [
         norm_candidate(
             "gitlab",
@@ -351,8 +430,7 @@ def search_sourcegraph(query: str, opts: dict[str, Any]) -> dict[str, Any]:
     )
     results = _dig(r["json"], "data", "search", "results", "results")
     if not r["ok"] or not isinstance(results, list):
-        st = "rate_limited" if r["status"] == 429 else "error"
-        return {"status": st, "http_status": r["status"], "latency_ms": r["latency_ms"], "candidates": []}
+        return _err_res(r)
     cands = []
     for item in results[: opts["limit"]]:
         url = item.get("url") or ""
@@ -379,8 +457,7 @@ def search_codeberg(query: str, opts: dict[str, Any]) -> dict[str, Any]:
     r = http_request(url, headers=headers, timeout=opts["timeout"], env=opts["env"])
     items = (r["json"] or {}).get("data") if isinstance(r["json"], dict) else None
     if not r["ok"] or not isinstance(items, list):
-        st = "rate_limited" if r["status"] == 429 else "error"
-        return {"status": st, "http_status": r["status"], "latency_ms": r["latency_ms"], "candidates": []}
+        return _err_res(r)
     cands = [
         norm_candidate(
             "codeberg",
@@ -405,8 +482,7 @@ def search_swh(query: str, opts: dict[str, Any]) -> dict[str, Any]:
     url = f"https://archive.softwareheritage.org/api/1/origin/search/{urllib.parse.quote(query, safe='')}/?limit={opts['limit']}"
     r = http_request(url, headers=headers, timeout=opts["timeout"], env=opts["env"])
     if not r["ok"] or not isinstance(r["json"], list):
-        st = "auth_missing" if r["status"] in (401, 403) else ("rate_limited" if r["status"] == 429 else "error")
-        return {"status": st, "http_status": r["status"], "latency_ms": r["latency_ms"], "candidates": []}
+        return _err_res(r, auth_codes=(401, 403))
     cands = [
         norm_candidate("swh", id=x.get("url"), name=x.get("url"), repo_url=x.get("url"), summary="Archived origin in Software Heritage")
         for x in r["json"][: opts["limit"]]
@@ -418,7 +494,7 @@ def search_huggingface(query: str, opts: dict[str, Any]) -> dict[str, Any]:
     url = f"https://huggingface.co/api/models?search={urllib.parse.quote(query)}&sort=downloads&direction=-1&limit={opts['limit']}"
     r = http_request(url, timeout=opts["timeout"], env=opts["env"])
     if not r["ok"] or not isinstance(r["json"], list):
-        return {"status": "error", "http_status": r["status"], "latency_ms": r["latency_ms"], "candidates": []}
+        return _err_res(r)
     cands = [
         norm_candidate(
             "huggingface",
@@ -445,7 +521,9 @@ def search_modelscope(query: str, opts: dict[str, Any]) -> dict[str, Any]:
     data = _dig(r["json"], "Data")
     models = _dig(data, "Model", "Models") or _dig(data, "Models") or []
     if not r["ok"] or not isinstance(models, list):
-        return {"status": "ok" if r["ok"] else "error", "http_status": r["status"], "latency_ms": r["latency_ms"], "candidates": []}
+        if r["ok"]:
+            return {"status": "ok", "http_status": r["status"], "latency_ms": r["latency_ms"], "candidates": []}
+        return _err_res(r)
     cands = [
         norm_candidate(
             "modelscope",
@@ -463,7 +541,7 @@ def search_modelscope(query: str, opts: dict[str, Any]) -> dict[str, Any]:
 def search_radicle(query: str, opts: dict[str, Any]) -> dict[str, Any]:
     r = http_request("https://seed.radicle.xyz/api/v1/repos?per-page=50", timeout=opts["timeout"], env=opts["env"])
     if not r["ok"] or not isinstance(r["json"], list):
-        return {"status": "error", "http_status": r["status"], "latency_ms": r["latency_ms"], "candidates": []}
+        return _err_res(r)
     ql = query.lower()
     cands = []
     for repo in r["json"]:
@@ -513,31 +591,35 @@ def check_osv(ecosystem: str, pkg_name: str, version: str | None = None, *, time
     if version:
         payload["version"] = version
     r = http_request("https://api.osv.dev/v1/query", method="POST", body=payload, timeout=timeout, env=env)
-    vulns = (r["json"] or {}).get("vulns") if isinstance(r["json"], dict) else []
-    if not r["ok"]:
-        return {"checked": False, "http_status": r["status"], "vuln_count": 0, "ids": []}
-    vulns = vulns or []
+    if not r["ok"] or not isinstance(r["json"], dict):
+        return {"checked": False, "http_status": r["status"], "error": r.get("error"), "vuln_count": 0, "ids": []}
+    vulns = r["json"].get("vulns") or []
     return {
         "checked": True,
         "vuln_count": len(vulns),
-        "ids": [v.get("id") for v in vulns[:5] if v.get("id")],
+        "ids": [sanitize_text(str(v.get("id"))) for v in vulns[:5] if v.get("id")],
     }
 
 
 def verify_url(url: str, *, timeout: float = 8.0, env: dict[str, str] | None = None) -> dict[str, Any]:
+    if not str(url).startswith(("http://", "https://")):
+        return {"url": url, "reachable": False, "http_status": 0, "error": "Only http:// or https:// URLs are supported"}
     r = http_request(url, method="HEAD", timeout=timeout, env=env)
-    if r["status"] == 405:
-        r = http_request(url, method="GET", timeout=timeout, env=env)
+    if r["status"] in (0, 400, 403, 405, 501):
+        r = http_request(url, method="GET", headers={"Range": "bytes=0-2048"}, timeout=timeout, env=env)
     return {"url": url, "reachable": r["ok"], "http_status": r["status"], "error": r.get("error")}
 
 
 def inspect_github_raw(repo_slug: str, branch: str = "HEAD", *, timeout: float = DEFAULT_TIMEOUT, env: dict[str, str] | None = None) -> dict[str, Any]:
-    """Fetch manifest files and README snippet directly from raw.githubusercontent.com (no 60/hr REST quota)."""
-    slug = repo_slug.strip().removeprefix("https://github.com/").strip("/")
+    """Fetch manifest files, native build hints, and sanitized README directly from raw.githubusercontent.com."""
+    slug = repo_slug.strip()
+    for prefix in ("https://github.com/", "http://github.com/"):
+        slug = slug.removeprefix(prefix)
+    slug = slug.strip("/").removesuffix(".git")
     if slug.count("/") != 1:
         raise ValueError(f"Expected owner/repo slug, got: {repo_slug}")
-    files = ("package.json", "pyproject.toml", "Cargo.toml", "go.mod", "README.md")
-    out: dict[str, Any] = {"repo": slug, "branch": branch, "manifests": {}, "readme_excerpt": ""}
+    files = ("package.json", "pyproject.toml", "Cargo.toml", "go.mod", "binding.gyp", "CMakeLists.txt", "README.md")
+    out: dict[str, Any] = {"repo": slug, "branch": branch, "manifests": {}, "native_build_hints": [], "readme_excerpt": "", "errors": {}}
 
     def fetch_one(fname: str) -> tuple[str, dict[str, Any]]:
         url = f"https://raw.githubusercontent.com/{slug}/{branch}/{fname}"
@@ -547,28 +629,47 @@ def inspect_github_raw(repo_slug: str, branch: str = "HEAD", *, timeout: float =
         futs = [pool.submit(fetch_one, fn) for fn in files]
         for fname, r in [f.result() for f in futs]:
             if not r["ok"] or not r["text"]:
+                if r["status"] != 404:
+                    out["errors"][fname] = r.get("error") or f"HTTP {r['status']}"
+                continue
+            if fname in ("binding.gyp", "CMakeLists.txt"):
+                out["native_build_hints"].append(fname)
                 continue
             if fname == "package.json" and isinstance(r["json"], dict):
                 pj = r["json"]
-                deps = sorted(list((pj.get("dependencies") or {}).keys()))[:25]
-                scripts = pj.get("scripts") or {}
-                flags = ["suspicious_script"] if SUSPICIOUS_SCRIPT_RE.search(json.dumps(scripts)) else []
+                deps_obj = pj.get("dependencies") if isinstance(pj.get("dependencies"), dict) else {}
+                scripts_obj = pj.get("scripts") if isinstance(pj.get("scripts"), dict) else {}
+                deps = sorted(sanitize_text(str(k)) for k in deps_obj.keys())[:25]
+                flags = ["suspicious_script"] if SUSPICIOUS_SCRIPT_RE.search(json.dumps(scripts_obj)) else []
+                workspaces = pj.get("workspaces")
                 out["manifests"]["package.json"] = {
-                    "name": pj.get("name"),
-                    "version": pj.get("version"),
-                    "type": pj.get("type"),
-                    "bin": pj.get("bin"),
-                    "engines": pj.get("engines"),
+                    "name": sanitize_text(str(pj.get("name") or "")),
+                    "version": sanitize_value(pj.get("version")),
+                    "type": sanitize_value(pj.get("type")),
+                    "bin": sanitize_value(pj.get("bin")),
+                    "engines": sanitize_value(pj.get("engines")),
+                    "workspaces": sanitize_value(workspaces) if isinstance(workspaces, (list, dict)) else None,
                     "dependencies": deps,
-                    "script_keys": sorted(list(scripts.keys()))[:15],
+                    "script_keys": sorted(sanitize_text(str(k)) for k in scripts_obj.keys())[:15],
                     "flags": flags,
                 }
             elif fname == "README.md":
-                lines = [ln for ln in r["text"].splitlines()[:70]]
-                out["readme_excerpt"] = "\n".join(lines)[:2500]
+                cleaned_readme = sanitize_text("\n".join(r["text"].splitlines()[:120]))
+                out["readme_excerpt"] = cleaned_readme[:3500]
             else:
-                out["manifests"][fname] = "\n".join(r["text"].splitlines()[:60])[:2000]
+                out["manifests"][fname] = sanitize_text("\n".join(r["text"].splitlines()[:80]))[:2500]
+    if not out["errors"]:
+        out.pop("errors", None)
     return out
+
+
+ECOSYSTEM_REGISTRY_FILTER = {
+    "npm": "npm",
+    "pypi": "pypi",
+    "crates": "cargo",
+    "huggingface": "pypi",
+    "modelscope": "pypi",
+}
 
 
 def run_search(
@@ -581,9 +682,13 @@ def run_search(
     env: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     env_map = dict(os.environ if env is None else env)
+    limit = max(1, min(int(limit), 50))
     wanted = [s.strip().lower() for s in source.split(",") if s.strip()]
     selected = []
     for name, (tier, fn) in ADAPTERS.items():
+        if ecosystem != "all" and name in ECOSYSTEM_REGISTRY_FILTER and ECOSYSTEM_REGISTRY_FILTER[name] != ecosystem:
+            if name not in wanted:
+                continue
         if source == "all" or (source == "tier1" and tier == 1) or (source == "tier2" and tier == 2) or name in wanted:
             selected.append((name, fn))
 
@@ -595,42 +700,64 @@ def run_search(
         future_map = {pool.submit(fn, query, opts): name for name, fn in selected}
         for fut in as_completed(future_map):
             name = future_map[fut]
-            res = fut.result()
-            cands = res.get("candidates") or []
-            telemetry.append(
-                {
-                    "source": name,
-                    "status": res.get("status"),
-                    "http_status": res.get("http_status"),
-                    "latency_ms": res.get("latency_ms"),
-                    "hits": len(cands),
-                }
-            )
-            raw_candidates.extend(cands)
+            try:
+                res = fut.result()
+                cands = res.get("candidates") or []
+                telemetry.append(
+                    {
+                        "source": name,
+                        "status": res.get("status"),
+                        "http_status": res.get("http_status"),
+                        "latency_ms": res.get("latency_ms"),
+                        "hits": len(cands),
+                        **({"error": res["error"]} if res.get("error") else {}),
+                    }
+                )
+                raw_candidates.extend(cands)
+            except Exception as exc:  # noqa: BLE001
+                telemetry.append(
+                    {
+                        "source": name,
+                        "status": "error",
+                        "http_status": 0,
+                        "latency_ms": 0,
+                        "hits": 0,
+                        "error": redact_secrets(str(exc), env_map),
+                    }
+                )
 
     dedup: dict[str, dict[str, Any]] = {}
     for c in raw_candidates:
         raw_key = str(c.get("repo_url") or c.get("package_url") or f"{c['source']}:{c['id']}").lower().strip()
         key = re.sub(r"\.git$", "", raw_key.removeprefix("git+")).rstrip("/")
-        if key not in dedup or (c.get("score_metric", 0) > dedup[key].get("score_metric", 0)):
-            dedup[key] = c
+        if key not in dedup:
+            dedup[key] = dict(c)
+        else:
+            merged_flags = sorted(set(dedup[key].get("flags") or []) | set(c.get("flags") or []))
+            if float(c.get("score_metric") or 0) > float(dedup[key].get("score_metric") or 0):
+                dedup[key] = dict(c)
+            dedup[key]["flags"] = merged_flags
 
     ranked = sorted(dedup.values(), key=lambda x: float(x.get("score_metric") or 0), reverse=True)
     return {"query": query, "ecosystem": ecosystem, "telemetry": sorted(telemetry, key=lambda t: t["source"]), "results": ranked}
 
 
+def _md_cell(text: Any) -> str:
+    return sanitize_text(str(text or "-")).replace("|", "\\|").replace("`", "'").replace("\n", " ") or "-"
+
+
 def format_markdown(report: dict[str, Any]) -> str:
     """Format search results cleanly as a compact Engineer Dossier for @system-architect."""
     lines = [
-        f"## OSS Scout Dossier: `{report['query']}` (`ecosystem={report['ecosystem']}`)",
+        f"## OSS Scout Dossier: `{_md_cell(report['query'])}` (`ecosystem={report['ecosystem']}`)",
         "",
         "| Source | Name / Repo | Pinned Ref | Score | URL | Flags |",
         "|---|---|---|---|---|---|",
     ]
     for c in report["results"]:
-        url = c.get("repo_url") or c.get("package_url") or "-"
-        flags = ",".join(c.get("flags") or []) or "-"
-        lines.append(f"| `{c['source']}` | `{c['name']}` | `{c.get('pinned_ref') or '-'}` | {c.get('score_metric', 0)} | {url} | {flags} |")
+        url = _md_cell(c.get("repo_url") or c.get("package_url") or "-")
+        flags = _md_cell(",".join(c.get("flags") or []) or "-")
+        lines.append(f"| `{c['source']}` | `{_md_cell(c.get('name'))}` | `{_md_cell(c.get('pinned_ref') or '-')}` | {c.get('score_metric', 0)} | {url} | {flags} |")
     degraded = [f"{t['source']}:{t['status']}({t['http_status']})" for t in report["telemetry"] if t["status"] != "ok"]
     lines.append("")
     lines.append(f"- **Sources OK:** {sum(1 for t in report['telemetry'] if t['status'] == 'ok')}/{len(report['telemetry'])}")
@@ -651,17 +778,28 @@ def main() -> int:
     parser.add_argument("--format", default="md", choices=["md", "json"])
     args = parser.parse_args()
 
-    if args.verify_url:
-        print(json.dumps(verify_url(args.verify_url), indent=2))
-        return 0
-    if args.inspect:
-        print(json.dumps(inspect_github_raw(args.inspect, branch=args.branch), indent=2))
-        return 0
-    if args.osv:
-        eco_pkg, _, ver = args.osv.partition("@")
-        eco, _, pkg = eco_pkg.partition(":")
-        print(json.dumps(check_osv(eco, pkg, ver or None), indent=2))
-        return 0
+    try:
+        if args.verify_url:
+            print(json.dumps(verify_url(args.verify_url), indent=2))
+            return 0
+        if args.inspect:
+            print(json.dumps(inspect_github_raw(args.inspect, branch=args.branch), indent=2))
+            return 0
+        if args.osv:
+            eco, sep, rest = args.osv.partition(":")
+            if not sep or not rest:
+                raise ValueError("Expected --osv format ecosystem:pkg[@version], e.g. npm:@scope/pkg@1.2.3")
+            if rest.startswith("@"):
+                pkg, _, ver = rest.rpartition("@") if "@" in rest[1:] else (rest, "", "")
+            else:
+                pkg, _, ver = rest.rpartition("@") if "@" in rest else (rest, "", "")
+            if not pkg:
+                raise ValueError(f"Invalid --osv package specifier: {args.osv}")
+            print(json.dumps(check_osv(eco, pkg, ver or None), indent=2))
+            return 0
+    except ValueError as exc:
+        print(f"oss_hunter ERROR: {exc}", file=sys.stderr)
+        return 1
     if not args.query:
         parser.error("Provide --query, --inspect, --verify-url, or --osv")
 

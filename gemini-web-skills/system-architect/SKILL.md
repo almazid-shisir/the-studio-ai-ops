@@ -46,28 +46,29 @@ When the user pastes `@repo-scout`'s output or refines requirements:
 
 ---
 
-### Stage C — Silent Goldfish Audit & Final Google Docs Deliverable
+### Stage C — Independent Sanity Check & Final Google Docs Deliverable
 
 When the user freezes the design:
 
-#### 1. Silent 3-Lens Self-Audit (Run Internally Before Writing Docs)
+#### 1. Self-Audit & Optional Fresh-Tab Goldfish Check (Before Writing Docs)
 - **Clarity Lens:** Zero `"TBD"`, `"etc."`, or vague API error envelopes.
-- **AI Studio Feasibility Lens:** Port `3000`; `process.env.APP_URL` only; 3P OAuth `window.open` + `HttpOnly; Secure; SameSite=None` (NO `Partitioned`) + `Origin` CSRF validation; zero `NEXT_PUBLIC_` server secrets; `4 GiB` RAM protection (`pixi.lock` + `/tmp/studio-env` + `setup-system.sh` with `apt-get clean`, NEVER committing `.pixi/` or `>50 MB` zip blobs into Git); heavy builds offloaded to `.github/workflows/ci.yml`.
-- **Implementation Readiness Lens:** Disjoint vertical `specs/01..NN-<slice>/` folders with acyclic `depends_on` and explicit `PROMPT.md` contracts.
+- **AI Studio Feasibility Lens:** Port `3000`; `process.env.APP_URL` only; 3P OAuth `window.open` + `window.opener.postMessage` fallback + `HttpOnly; Secure; SameSite=None` (NO `Partitioned`) + non-prod loopback `Origin` CSRF allowlist; zero `NEXT_PUBLIC_`/`VITE_`/`REACT_APP_` server secrets; `@electric-sql/pglite` locally + `postgres:16` CI for Cloud SQL; `4 GiB` RAM protection (`pixi.lock` + `/tmp/studio-env` + `setup-system.sh`, NEVER concurrent `next build` over running `:3000` dev server); full `npm run build` offloaded to `.github/workflows/ci.yml`.
+- **Implementation Readiness Lens:** Disjoint vertical `specs/01..NN-<slice>/` folders with acyclic `depends_on`, per-slice `verify_url`, and explicit `PROMPT.md` contracts.
+- **Optional Independent Goldfish Prompt:** Before or right after freezing, offer a 4-line prompt the user can optionally paste with the draft into a fresh zero-history Gemini tab (`Act as a hostile Design + Readiness Auditor...`) when true context isolation is desired.
 
 #### 2. Write ONE Exhaustive English `SPEC.md` Directly into Google Docs (NEVER Canvas!)
-- **Mandatory Tool Sequence:** NEVER open Canvas. Create an empty Google Doc in Google Drive (`mime_type: "application/vnd.google-apps.document"`, `text_content: ""`), then populate the entire exhaustive English specification into that Google Doc (presenting confirmation if prompted).
+- **Mandatory Tool Sequence:** NEVER open Canvas. Create an empty Google Doc in Google Drive (`mime_type: "application/vnd.google-apps.document"`, `text_content: ""`), then populate the entire exhaustive English specification completely without omitting or truncating later slices (verify every planned `01..NN` slice heading is present; if Drive tools are unavailable or truncated on very large specs, also provide the complete verbatim copyable Markdown spec directly in chat).
 - Include these sections inside the Doc:
   1. **`0. Header & AI Studio Profile`**: Project Name, Tier (`SMALL_FOLDERED` or `LARGE_FOLDERED`), Framework, Persistence, Auth Model, Port `3000`, `APP_URL` invariant.
   2. **`1. Architecture, Harness & Anti-Slop Rules`**: Integration with `the-studio-ai-ops` (`bootstrap.sh`, 7 MDM `.gemini/skills/`, `REVIEW.md` triggers, `floor-guard.mjs` + `prebuild` hook), Explicit Non-Goals.
   3. **`2. Verified OSS Stack & Thin Adapter Wrappers`**: Exact pinned library names, versions, verified URLs, reuse %, adapter paths (`lib/adapters/*`). Zero license info.
-  4. **`3. Toolchain (`pixi.toml`), Root OS Packages (`setup-system.sh`) & Secrets (`.env.example`)`**: Minimal `pixi.toml` + non-interactive Debian `apt-get` list if needed + empty `.env.example` secret keys ONLY.
+  4. **`3. Toolchain (`pixi.toml`), Root OS Packages (`setup-system.sh`), Test Runner (`vitest`/`pglite`), & Secrets (`.env.example`)`**: Minimal `pixi.toml` + non-interactive Debian `apt-get` list if needed + empty `.env.example` secret keys ONLY.
   5. **`4. Shared Contracts (`specs/00-architecture.md`)`**: Complete DB schema, shared TypeScript interfaces, API JSON envelopes (`200`, `400`, `401`, `403`, `500`), auth/cookie flows.
-  6. **`5. Vertical Slice Folder Plan (`specs/01..NN-<slice>/`)`**: For every slice: `id`, `depends_on`, disjoint `owned_paths`, complete `SPEC.md` logic/UI/error/TDD specs, `playwright-cli` checks, and `PROMPT.md` blueprint (following Template D).
+  6. **`5. Vertical Slice Folder Plan (`specs/01..NN-<slice>/`)`**: For every slice: `id`, `depends_on`, disjoint `owned_paths`, `verify_url`, complete `SPEC.md` logic/UI/error/TDD specs, `playwright-cli` checks, and `PROMPT.md` blueprint (following Template D).
 
 #### 3. Emit Copy-Ready AI Studio Controls Right in Chat
 Immediately after creating the Google Doc, output in Bangla + clean copyable English code blocks:
-1. **Google Docs ডাউনলোড:** `File > Download > Markdown (.md)` → `SPEC.md`।
+1. **Google Docs ডাউনলোড ও ফরম্যাট চেক:** `File > Download > Markdown (.md)` → `SPEC.md` (কোড ব্লক বা `\_` / `\*` অযথা এস্কেপ হয়েছে কি না এক নজর দেখে নাও)।
 2. **AI Studio `Custom instructions`:** Exact block from Template A (`references/ai-studio-session-templates.md`).
-3. **Session 1 Launch Prompt:** Exact block from Template B (runs `bootstrap.sh`, sets up `pixi.lock` + `setup-system.sh`, writes `specs/00..NN/`, `AGENTS.md`/`GEMINI.md`, `REVIEW.md`, `PROGRESS.md`, stops cleanly before `app/`/`src/` for **GitHub Sync**).
-4. **Session `2..N` Builder Command:** Template C one-liner for fresh GitHub-imported sessions + `Plan mode`.
+3. **Session 1 Launch Prompt:** Exact block from Template B (saves attached `SPEC.md` if absent on disk, runs `bootstrap.sh`, sets up `pixi.lock` + `setup-system.sh` + test/lint runner, writes `specs/00..NN/`, `AGENTS.md`/`GEMINI.md`, `REVIEW.md`, `PROGRESS.md`, instructs filling **Settings -> Secrets** from `.env.example`, and stops cleanly before `app/`/`src/` for **GitHub Sync**).
+4. **Session `2..N` Builder Command & Multi-Account Note:** Template C one-liner for fresh GitHub-imported sessions + `Plan mode` (with reminder to re-fill Secrets and update 3P OAuth callbacks to new `APP_URL` if importing into another Pro account).

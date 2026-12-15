@@ -22,11 +22,28 @@ Distilled from AI Rulebook's `ui-designer` discipline and Google AI Studio `play
    - Every button, input, toggle, and modal MUST have semantic HTML, keyboard focusability, and descriptive `aria-label` / `<label>` bindings.
    - Populate previews with realistic domain content or real `/api/*` data—NEVER `Math.random()` metrics, fake user names, or hardcoded `http://localhost:3000` fetch URLs (use relative `/api/*` paths in browser fetches).
 3. **Automated Browser Audit via `/usr/local/bin/playwright-cli`:**
-   - Start or verify the dev server listening cleanly on port `3000`.
-   - Run `/usr/local/bin/playwright-cli` against `http://localhost:3000` covering key routes at BOTH **Desktop (`1440x900`)** and **Mobile (`390x844`)** viewports:
-     - Verify `0` uncaught `pageerror`s and `0` console errors/hydration warnings.
-     - Test long strings, `&` characters, non-ASCII/RTL text wrapping, and horizontal overflow (`scrollWidth <= innerWidth`).
-     - Confirm all interactive forms/modals execute cleanly and clean up temporary Playwright artifacts before finishing.
+   - Probe port `3000` cleanly first (reuse running AI Studio `:3000` preview server if healthy; only start via `setsid` + 30s `curl` readiness wait + guarded cleanup trap):
+     ```bash
+     DEV_PGID=""
+     cleanup() { /usr/local/bin/playwright-cli close >/dev/null 2>&1 || true; if [ -n "$DEV_PGID" ]; then kill -- "-$DEV_PGID" 2>/dev/null || true; fi; }
+     trap cleanup EXIT
+     if ! curl -sS -m 2 -o /dev/null http://127.0.0.1:3000; then
+       setsid bash -c 'PORT=3000 npm run dev' >/tmp/dev.log 2>&1 &
+       DEV_PGID=$!
+       for _ in $(seq 1 30); do curl -sS -m 1 -o /dev/null http://127.0.0.1:3000 && break; sleep 1; done
+     fi
+     ```
+   - Confirm exact CLI syntax with `/usr/local/bin/playwright-cli --help` (and inspect `/ms-playwright/skill/` if present), then run Playwright against `http://localhost:3000` covering key routes at BOTH **Desktop (`1440x900`)** and **Mobile (`390x844`)** viewports:
+     ```bash
+     /usr/local/bin/playwright-cli open http://localhost:3000
+     /usr/local/bin/playwright-cli resize 1440 900 && /usr/local/bin/playwright-cli console
+     /usr/local/bin/playwright-cli resize 390 844 && /usr/local/bin/playwright-cli console
+     /usr/local/bin/playwright-cli close
+     ```
+     (If a sandbox requires explicit Chromium args or direct Playwright scripting, point `PLAYWRIGHT_BROWSERS_PATH=/ms-playwright` cleanly without committing scratch test artifacts.)
+   - Verify `0` uncaught `pageerror`s and `0` console errors/hydration warnings.
+   - Test long strings, `&` characters, non-ASCII/Bangla/RTL text wrapping, and horizontal overflow (`scrollWidth <= innerWidth`).
+   - Confirm all interactive forms/modals execute cleanly and clean up temporary Playwright artifacts before finishing.
 
 ## Common Rationalizations
 | Rationalization | Reality |

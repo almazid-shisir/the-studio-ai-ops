@@ -14,23 +14,28 @@ Converts a finalized `SPEC.md` (exported from Gemini Web `@system-architect`) in
 - **Do NOT use** to implement `app/` or `src/` runtime features—halt after `PROGRESS.md` and `specs/` are ready for GitHub Sync.
 
 ## Workflow
-1. **Hydrate Pixi & Lockfile (`/tmp/studio-env`):**
+1. **Persist Attached `SPEC.md` & Verify Harness Injection:**
+   - Ensure `SPEC.md` exists on workspace disk (if user attached/pasted it in chat without saving to disk, write it to `SPEC.md` cleanly first).
+2. **Hydrate Pixi & Lockfile (`/tmp/studio-env`):**
    - Update `pixi.toml` strictly from `SPEC.md` (keep binaries lean for `4 GiB RAM / 0B swap`).
-   - Run `bash scripts/run-env.sh --sync-only` so Pixi installs into `/tmp/studio-env` (symlinked via `.pixi`, ignored by Git) and generates a tiny deterministic `pixi.lock` in the repo root.
+   - Run `bash scripts/run-env.sh --sync-only` (or `bash scripts/run-env.sh --update-lock --sync-only` whenever updating `pixi.toml` after `pixi.lock` exists) so Pixi installs into `/tmp/studio-env`, cleans `/tmp/studio-env/cache`, and generates a compact `pixi.lock` in the repo root.
    - NEVER zip or commit `.pixi/` or multi-MB binaries into Git (protects GitHub 100 MB limit and container RAM).
-2. **Root OS Packages (When `SPEC.md` Requires Debian Libraries):**
-   - Populate `scripts/setup-system.sh` using non-interactive `apt-get` (`DEBIAN_FRONTEND=noninteractive -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"`) followed by `apt-get clean && rm -rf /var/lib/apt/lists/*`, and run it once to verify container compatibility.
-3. **Scaffold Persistent Constitutional Docs:**
-   - Update `AGENTS.md` (Project Snapshot, stack, port `3000`, `APP_URL`, OAuth rules) and mirror identically to `GEMINI.md`.
-   - Tailor `REVIEW.md` with project-specific `Triggered by:` rules (`auth/`, `api/`, `db/`, `ui/`).
-   - Declare placeholder secret variable names in `.env.example` (never raw keys) and initialize `PROGRESS.md` + `LEARNINGS.md`.
-4. **Split `SPEC.md` into Vertical Feature Folders (`specs/`):**
-   - Write `specs/00-architecture.md` (DB schema, shared TypeScript contracts, API envelopes, adapter map).
-   - For each vertical slice `01..NN`, create `specs/0X-<slice>/SPEC.md` (disjoint `owned_paths`, verified OSS adapters, acceptance criteria) AND `specs/0X-<slice>/PROMPT.md` (Session `2..N` prompt carrying goal, scope, `checks-before-coding.mjs`, and verification commands).
+3. **Root OS Packages, Vite Port & Test/Lint Runner Setup:**
+   - If `SPEC.md` requires Debian libraries, add them to `scripts/setup-system.sh` (non-interactive + `apt-get clean`) and run `bash scripts/setup-system.sh`.
+   - For React/Vite apps, pin `server: { host: '127.0.0.1', port: 3000 }` in `vite.config.*`. For Next.js apps using Server Actions, note `serverActions.allowedOrigins` from `APP_URL` host.
+   - Install `vitest` (and `eslint` if missing) as `devDependency` and configure `"test": "vitest run --passWithNoTests --maxWorkers=1"` and `"lint": "eslint ."` cleanly. Create/update non-interactive ESLint config (`.eslintrc.json` or `eslint.config.*`) ignoring `.gemini/**`, `scripts/**`, and `.pixi/**` so `npm run lint` and `npm test` run cleanly without interactive prompts.
+   - If `SPEC.md` uses `Cloud SQL (Postgres + Drizzle)`, install `@electric-sql/pglite` as a devDependency for throwaway local tests and uncomment BOTH `services: postgres:` AND `DATABASE_URL` inside `.github/workflows/ci.yml`.
+4. **Scaffold Persistent Constitutional Docs:**
+   - Update `AGENTS.md` (Project Snapshot, stack, port `3000`, `APP_URL`, fail-closed `Origin` rule, `window.open('/api/auth/start')` OAuth fallback) and run `node scripts/studio-gate.mjs --sync-rules` to sync `GEMINI.md`.
+   - Tailor `REVIEW.md` with project-specific `Triggered by:` rules (`app/api/**`, `lib/db/**`, `components/**`).
+   - Declare placeholder secret variable names in `.env.example` (never raw keys) and initialize `PROGRESS.md` (setting `00-arch` to `DONE` once `specs/00-architecture.md` is written) + `LEARNINGS.md`.
+5. **Split `SPEC.md` into Vertical Feature Folders (`specs/`):**
+   - Write `specs/00-architecture.md` (DB schema, shared TypeScript contracts, API envelopes, adapter map, disjoint ownership matrix).
+   - For each vertical slice `01..NN`, create `specs/0X-<slice>/SPEC.md` (required YAML frontmatter with unique `id`, `depends_on`, non-empty disjoint `owned_paths`, `verify_url`, verified OSS adapters, acceptance criteria) AND `specs/0X-<slice>/PROMPT.md` matching `templates/PROMPT.template.md` verbatim.
    - Never separate `frontend/` vs `backend/` folders—every slice owns a complete end-to-end working capability.
-5. **Gate & Stop Before App Coding:**
-   - Run `node scripts/floor-guard.mjs --all` and `node scripts/studio-gate.mjs`.
-   - STOP cleanly without touching `app/` or `src/` and instruct the user to **Push / Sync to GitHub** before opening Session 2.
+6. **Gate & Stop Before App Coding:**
+   - Run `node scripts/floor-guard.mjs --all`, `node scripts/studio-gate.mjs`, and smoke `npm run lint --if-present && npm test`.
+   - STOP cleanly without touching `app/` or `src/` runtime feature files, instruct the user to populate non-empty keys from `.env.example` into **Settings -> Secrets**, and trigger **Push / Sync to GitHub** before opening Session 2.
 
 ## Common Rationalizations
 | Rationalization | Reality |

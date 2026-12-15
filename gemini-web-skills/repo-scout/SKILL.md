@@ -21,7 +21,7 @@ Operate as an empirical Open-Source Intelligence Scout inside **Gemini Spark (`C
 ## Execution Workflow
 
 1. **Locate Bundled Script (`scripts/oss_hunter.py`):**
-   - Check if `oss_hunter.py` is mounted in your workspace (`find . -maxdepth 3 -name oss_hunter.py 2>/dev/null`).
+   - Check if `oss_hunter.py` is mounted anywhere in your workspace or Spark mount dirs (`find . "$HOME" /mnt /tmp /workspace /app -maxdepth 5 -name oss_hunter.py 2>/dev/null`).
    - **If found:** Run commands with `python3 <path>/oss_hunter.py`:
      - Multi-source sweep: `python3 <path>/oss_hunter.py --source all --query "<keywords>" --ecosystem <npm|pypi|cargo|go|all> --limit 6`
      - Deep repo inspection (zero REST rate limit): `python3 <path>/oss_hunter.py --inspect "<owner>/<repo>"`

@@ -2,12 +2,32 @@ name: Studio Cloud Factory CI
 
 on:
   push:
-    branches: [main, 'seg-*', 'slice-*']
   pull_request:
+
+env:
+  APP_URL: http://127.0.0.1:3000
+  NEXT_TELEMETRY_DISABLED: '1'
+  # Uncomment for Cloud SQL (Postgres + Drizzle) apps alongside services.postgres below:
+  # DATABASE_URL: postgresql://app:app@127.0.0.1:5432/app_test
 
 jobs:
   verify-and-build:
     runs-on: ubuntu-latest # 4 vCPU, 16 GiB RAM offloaded cloud build
+    # Uncomment for Cloud SQL (Postgres + Drizzle) apps needing live CI Postgres:
+    # services:
+    #   postgres:
+    #     image: postgres:16
+    #     env:
+    #       POSTGRES_USER: app
+    #       POSTGRES_PASSWORD: app
+    #       POSTGRES_DB: app_test
+    #     ports:
+    #       - 5432:5432
+    #     options: >-
+    #       --health-cmd "pg_isready -h 127.0.0.1 -U app -d app_test"
+    #       --health-interval 5s
+    #       --health-timeout 5s
+    #       --health-retries 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -16,13 +36,31 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
-      - name: Install dependencies (when lockfile exists)
+      - name: Cache npm (only when package-lock.json exists)
+        if: hashFiles('package-lock.json') != ''
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-node-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-
+
+      - name: Install system apt packages (if declared)
+        if: hashFiles('scripts/setup-system.sh') != ''
+        run: bash scripts/setup-system.sh
+
+      - name: Hydrate Pixi environment (when pixi.lock exists)
+        if: hashFiles('pixi.lock') != ''
+        run: |
+          bash scripts/run-env.sh --sync-only
+          if [ -d "$PWD/.pixi/envs/default/bin" ]; then echo "$PWD/.pixi/envs/default/bin" >> "$GITHUB_PATH"; fi
+
+      - name: Install Node dependencies (when lockfile exists)
         if: hashFiles('package-lock.json') != ''
         run: npm ci
 
-      - name: Install dependencies fallback
+      - name: Install Node dependencies fallback
         if: hashFiles('package-lock.json') == '' && hashFiles('package.json') != ''
         run: npm install
 
@@ -36,15 +74,28 @@ jobs:
         run: npx tsc --noEmit
 
       - name: Lint
+        if: hashFiles('package.json') != ''
         run: npm run lint --if-present
 
-      - name: Tests
+      - name: Database Schema Push (when DATABASE_URL is configured)
+        if: env.DATABASE_URL != '' && hashFiles('package.json') != ''
+        run: npm run db:push --if-present
+
+      - name: Unit & Contract Tests
+        if: hashFiles('package.json') != ''
         run: npm test --if-present
 
-      - name: Production Build
+      - name: Skill Routing Evals (harness repo only)
+        if: hashFiles('evals/cases/*.json') != '' && hashFiles('scripts/run-evals.mjs') != ''
+        run: npm run eval
+
+      - name: Gemini Web Skills Python Tests (harness repo only)
+        if: hashFiles('gemini-web-skills/tests/test_*.py') != ''
+        run: python3 -m unittest discover -s gemini-web-skills/tests -p "test_*.py" -v
+
+      - name: Production Build (16 GiB offloaded)
+        if: hashFiles('package.json') != ''
         run: npm run build --if-present
-        env:
-          NEXT_TELEMETRY_DISABLED: '1'
 
       - name: Upload Next.js Standalone Artifact (if built)
         if: hashFiles('.next/standalone/**') != ''

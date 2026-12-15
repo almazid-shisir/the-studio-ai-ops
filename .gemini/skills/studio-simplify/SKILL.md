@@ -35,5 +35,5 @@ Applies Chesterton's Fence before cleaning up newly passing implementations: eli
 - Removing input validation or `Origin` CSRF checks while simplifying route handlers
 
 ## Verification
-- [ ] `npx tsc --noEmit`, `npm run lint`, and tests exited `0` after the final simplification edit
+- [ ] `npx tsc --noEmit`, `npm run lint --if-present`, and tests exited `0` after the final simplification edit
 - [ ] `node scripts/floor-guard.mjs --all` exited `0` with zero duplicated routes or hardcoded URLs remaining
