@@ -23,6 +23,23 @@ test('scanDiffText catches suppressions, skipped tests, secret leaks, and iframe
   assert.ok(rules.includes('skipped-test'));
 });
 
+test('scanDiffText catches MDM lazy omissions, private keys, personal paths, and invisible control chars', () => {
+  const diff = [
+    '+++ b/lib/service.ts',
+    '+// ... rest of code goes here',
+    '+// TODO: wire real db',
+    '+const key = "-----BEGIN RSA PRIVATE KEY-----";',
+    '+const devPath = "/home/developer/secret-notes/file.txt";',
+    '+const stealth = "abc\u200Bdef";',
+  ].join('\n');
+  const findings = scanDiffText(diff);
+  const rules = findings.map((f) => f.rule);
+  assert.ok(rules.includes('lazy-ai-omission'));
+  assert.ok(rules.includes('private-key-material'));
+  assert.ok(rules.includes('hardcoded-local-dev-path'));
+  assert.ok(rules.includes('invisible-control-char'));
+});
+
 test('floor-guard allows legitimate NEXT_PUBLIC_FIREBASE_* client config keys', () => {
   const diff = '+++ b/lib/firebase.ts\n+const key = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;\n+const appUrl = process.env.APP_URL;';
   const findings = scanDiffText(diff);

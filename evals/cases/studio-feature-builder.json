@@ -1,0 +1,15 @@
+{
+  "skill_name": "studio-feature-builder",
+  "trigger": {
+    "positive": [
+      { "prompt": "Build planned vertical feature slice from specs/01/PROMPT.md following small chunks and checks-before-coding", "top_k": 3 },
+      { "prompt": "Implement API routes and thin OSS adapter inside slice owned_paths using MDM work rules", "top_k": 3 },
+      { "prompt": "Restate goal, inspect read-only, plan first, and execute Session 2 feature slice one file at a time", "top_k": 3 }
+    ],
+    "negative": [
+      { "prompt": "Falsify completion claims with live curl probes and MDM Self-Audit before GitHub Sync", "owner": "studio-claim-verifier" },
+      { "prompt": "Hydrate Session 1 workspace pixi.lock and split SPEC.md into vertical folders", "owner": "studio-bootstrap" }
+    ]
+  },
+  "evals": [{ "id": 1, "prompt": "Build slice 01 auth database route using studio-feature-builder." }]
+}

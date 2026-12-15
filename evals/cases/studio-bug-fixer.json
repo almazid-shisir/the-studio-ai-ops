@@ -1,0 +1,15 @@
+{
+  "skill_name": "studio-bug-fixer",
+  "trigger": {
+    "positive": [
+      { "prompt": "Reproduce failing API regression, trace root cause to file and line, and fix the entire bug class", "top_k": 3 },
+      { "prompt": "Debug broken OAuth crash using rg across sibling files, regression test, and 3-strikes stop rule", "top_k": 3 },
+      { "prompt": "Fix failing build runtime defect and turn the miss into a guard rule", "top_k": 3 }
+    ],
+    "negative": [
+      { "prompt": "Refactor passing duplicate helpers and remove hardcoded constants", "owner": "studio-simplify" },
+      { "prompt": "Bootstrap initial specs folders and REVIEW.md in Session 1", "owner": "studio-bootstrap" }
+    ]
+  },
+  "evals": [{ "id": 1, "prompt": "Reproduce and fix the 500 error across sibling handlers using studio-bug-fixer." }]
+}

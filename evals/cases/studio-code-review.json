@@ -2,13 +2,13 @@
   "skill_name": "studio-code-review",
   "trigger": {
     "positive": [
-      { "prompt": "Run 6-axis code review auditing Nginx proxy, APP_URL redirects, OAuth iframe cookies, and NEXT_PUBLIC leaks", "top_k": 3 },
-      { "prompt": "Audit auth API routes and Cloud SQL queries before merging branch", "top_k": 3 },
-      { "prompt": "Review security vulnerabilities and SameSite=None cookie configuration in app/api", "top_k": 3 }
+      { "prompt": "Run independent 6-axis code and security review auditing Nginx APP_URL redirects, OAuth iframe cookies, and NEXT_PUBLIC_ leaks", "top_k": 3 },
+      { "prompt": "Review diff against AGENTS.md and REVIEW.md checklists, test validity, and hostile inputs", "top_k": 3 },
+      { "prompt": "Audit SameSite=None cookie configuration and Origin CSRF validation before verification", "top_k": 3 }
     ],
     "negative": [
-      { "prompt": "Run Day-1 interview and segment decomposition before app code exists", "owner": "studio-spec-discuss" },
-      { "prompt": "Verify live UI rendering with playwright-cli and curl after edits", "owner": "studio-verify" }
+      { "prompt": "Bootstrap Session 1 workspace and split SPEC.md folders before coding", "owner": "studio-bootstrap" },
+      { "prompt": "Build Tailwind responsive dashboard UI with loading and empty states", "owner": "studio-ui-craft" }
     ]
   },
   "evals": [{ "id": 1, "prompt": "Review 3P GitHub OAuth handler using studio-code-review." }]

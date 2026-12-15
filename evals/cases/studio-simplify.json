@@ -3,13 +3,13 @@
   "trigger": {
     "positive": [
       { "prompt": "Simplify working code, eliminate duplicate branches, and flatten deep nesting", "top_k": 3 },
-      { "prompt": "Remove hardcoded ports, URLs, and thresholds incrementally after tests pass", "top_k": 3 },
-      { "prompt": "Clean up bloat and extract shared helpers before final verification", "top_k": 3 }
+      { "prompt": "Remove hardcoded localhost URLs and magic constants incrementally after tests pass", "top_k": 3 },
+      { "prompt": "Clean up bloat, dead shims, and extract shared helpers before final review", "top_k": 3 }
     ],
     "negative": [
-      { "prompt": "Search deps.dev and crates.io via oss-fetch for open-source candidates", "owner": "studio-oss-hunter" },
-      { "prompt": "Write failing regression test first using TDD and Three Strikes rule", "owner": "studio-tdd-debug" }
+      { "prompt": "Reproduce runtime bug crash first and trace sibling call sites", "owner": "studio-bug-fixer" },
+      { "prompt": "Verify live server claims with curl probes and Self-Audit before GitHub Sync", "owner": "studio-claim-verifier" }
     ]
   },
-  "evals": [{ "id": 1, "prompt": "Clean up hardcoded fallbacks using studio-simplify." }]
+  "evals": [{ "id": 1, "prompt": "Clean up duplicated handlers and hardcoded URLs using studio-simplify." }]
 }

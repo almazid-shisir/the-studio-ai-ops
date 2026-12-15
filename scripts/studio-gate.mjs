@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * studio-gate.mjs — Spec, manifest DAG, floor-guard, and live localhost:3000 verification gate.
+ * studio-gate.mjs — Spec folder / manifest DAG, AGENTS<->GEMINI parity,
+ * floor-guard, and live localhost:3000 verification gate.
  *
- * Usage:
- *   node scripts/studio-gate.mjs [--lock] [--health-url http://127.0.0.1:3000]
+ * Supports both Session 1 `specs/` folders (`specs/00-architecture.md` + `specs/0X-slice/`)
+ * and legacy `segments/manifest.json`.
  */
 
 import fs from 'node:fs';
@@ -67,8 +68,16 @@ export async function runStudioGate({ cwd = process.cwd(), healthUrl = '', fetch
   const errors = [];
   const warnings = [];
 
-  if (!fs.existsSync(path.join(cwd, 'AGENTS.md'))) {
+  const agentsPath = path.join(cwd, 'AGENTS.md');
+  const geminiPath = path.join(cwd, 'GEMINI.md');
+  if (!fs.existsSync(agentsPath)) {
     warnings.push('Missing root AGENTS.md (AI Studio Custom instructions expects AGENTS.md when initialized).');
+  } else if (fs.existsSync(geminiPath)) {
+    const aText = fs.readFileSync(agentsPath, 'utf8').replace(/\r\n/g, '\n').trim();
+    const gText = fs.readFileSync(geminiPath, 'utf8').replace(/\r\n/g, '\n').trim();
+    if (aText !== gText) {
+      errors.push('AGENTS.md and GEMINI.md are out of sync. Keep AGENTS.md as source and sync GEMINI.md.');
+    }
   }
 
   const floor = runFloorGuard({ cwd, allFiles: true });
@@ -76,8 +85,24 @@ export async function runStudioGate({ cwd = process.cwd(), healthUrl = '', fetch
     errors.push(`floor-guard [${f.rule}] ${f.file}:${f.line || '?'} -> ${f.snippet}`);
   }
 
-  const manifestPath = path.join(cwd, 'segments', 'manifest.json');
   let orderedIds = [];
+  const specsDir = path.join(cwd, 'specs');
+  if (fs.existsSync(specsDir)) {
+    if (!fs.existsSync(path.join(specsDir, '00-architecture.md'))) {
+      errors.push('specs/ directory missing 00-architecture.md');
+    }
+    const sliceDirs = fs.readdirSync(specsDir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && !e.name.startsWith('_') && !e.name.startsWith('.'))
+      .map((e) => e.name)
+      .sort();
+    orderedIds = sliceDirs;
+    for (const dir of sliceDirs) {
+      if (!fs.existsSync(path.join(specsDir, dir, 'SPEC.md'))) errors.push(`Slice "${dir}" missing SPEC.md`);
+      if (!fs.existsSync(path.join(specsDir, dir, 'PROMPT.md'))) errors.push(`Slice "${dir}" missing PROMPT.md`);
+    }
+  }
+
+  const manifestPath = path.join(cwd, 'segments', 'manifest.json');
   if (fs.existsSync(manifestPath)) {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     const segs = manifest.segments || [];

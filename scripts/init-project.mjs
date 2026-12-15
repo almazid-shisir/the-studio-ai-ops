@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * init-project.mjs — Non-destructive AI Studio Build overlay installer.
+ * init-project.mjs — Non-destructive AI Studio Build + MDM Harness Installer.
  *
- * Drops `.gemini/skills/`, `scripts/`, `templates/`, `pixi.toml`, `.github/workflows/ci.yml`,
- * `AGENTS.md`, and `CUSTOM_INSTRUCTIONS.txt` into any project WITHOUT overwriting framework
- * `package.json`, `next.config.*`, `app/`, or `src/`.
+ * Installs `.gemini/skills/`, `scripts/`, `templates/`, `.github/workflows/ci.yml`,
+ * `AGENTS.md`, `GEMINI.md`, `REVIEW.md`, `PROGRESS.md`, `LEARNINGS.md`, `pixi.toml`,
+ * and `CUSTOM_INSTRUCTIONS.txt` WITHOUT overwriting target `Next.js`/`React` source
+ * or framework scripts. Injects deterministic `prebuild` and `ops:verify` hooks into `package.json`.
  *
  * Usage:
  *   node scripts/init-project.mjs [target_dir] [--git-init] [--install-local-skill]
@@ -30,11 +31,12 @@ const REQUIRED_GITIGNORE = [
   '!.gemini/**',
 ];
 
+const PREBUILD_HOOK = 'node scripts/floor-guard.mjs --all && node scripts/studio-gate.mjs';
 const OPS_SCRIPTS = {
-  'ops:oss': 'node scripts/oss-fetch.mjs',
   'ops:floor': 'node scripts/floor-guard.mjs --all',
   'ops:gate': 'node scripts/studio-gate.mjs',
-  'ops:goldfish': 'node scripts/goldfish-audit.mjs',
+  'ops:checks': 'node scripts/checks-before-coding.mjs',
+  'ops:verify': 'node scripts/floor-guard.mjs --all && node scripts/studio-gate.mjs && npm run lint --if-present && npm test --if-present',
   'ops:eval': 'node scripts/run-evals.mjs --min-rank1 95',
 };
 
@@ -67,8 +69,10 @@ export function initProject(targetDir = process.cwd(), { gitInit = false, instal
     if (fs.existsSync(src)) copyDir(src, path.join(destRoot, sub));
   }
 
-  const runEnvPath = path.join(destRoot, 'scripts', 'run-env.sh');
-  if (fs.existsSync(runEnvPath)) fs.chmodSync(runEnvPath, 0o755);
+  for (const sh of ['run-env.sh', 'setup-system.sh', 'bootstrap.sh']) {
+    const p = path.join(destRoot, 'scripts', sh);
+    if (fs.existsSync(p)) fs.chmodSync(p, 0o755);
+  }
 
   for (const file of ['.env.example', 'pixi.toml', 'CUSTOM_INSTRUCTIONS.txt']) {
     const src = path.join(SOURCE_ROOT, file);
@@ -76,10 +80,19 @@ export function initProject(targetDir = process.cwd(), { gitInit = false, instal
     if (fs.existsSync(src) && !fs.existsSync(dest)) fs.copyFileSync(src, dest);
   }
 
-  const agentsDest = path.join(destRoot, 'AGENTS.md');
-  const agentsTpl = path.join(SOURCE_ROOT, 'templates', 'AGENTS.template.md');
-  if (!fs.existsSync(agentsDest) && fs.existsSync(agentsTpl)) {
-    fs.copyFileSync(agentsTpl, agentsDest);
+  const templateDocs = [
+    ['AGENTS.template.md', 'AGENTS.md'],
+    ['AGENTS.template.md', 'GEMINI.md'],
+    ['REVIEW.template.md', 'REVIEW.md'],
+    ['PROGRESS.template.md', 'PROGRESS.md'],
+    ['LEARNINGS.template.md', 'LEARNINGS.md'],
+  ];
+  for (const [tplName, destName] of templateDocs) {
+    const tpl = path.join(SOURCE_ROOT, 'templates', tplName);
+    const dest = path.join(destRoot, destName);
+    if (!fs.existsSync(dest) && fs.existsSync(tpl)) {
+      fs.copyFileSync(tpl, dest);
+    }
   }
 
   const pkgPath = path.join(destRoot, 'package.json');
@@ -87,6 +100,13 @@ export function initProject(targetDir = process.cwd(), { gitInit = false, instal
   if (fs.existsSync(pkgPath)) {
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
     pkg.scripts = pkg.scripts || {};
+    if (!pkg.scripts.prebuild) {
+      pkg.scripts.prebuild = PREBUILD_HOOK;
+      pkgMerged = true;
+    } else if (!pkg.scripts.prebuild.includes('floor-guard.mjs')) {
+      pkg.scripts.prebuild = `${PREBUILD_HOOK} && ${pkg.scripts.prebuild}`;
+      pkgMerged = true;
+    }
     for (const [k, v] of Object.entries(OPS_SCRIPTS)) {
       if (!(k in pkg.scripts)) {
         pkg.scripts[k] = v;
@@ -122,11 +142,11 @@ export function initProject(targetDir = process.cwd(), { gitInit = false, instal
     package_json_merged: pkgMerged,
     git_initialized: gitInitialized,
     local_skill_installed: localSkillInstalled,
-    installed: ['.gemini/skills/', 'AGENTS.md', 'scripts/', 'templates/', 'evals/cases/', '.github/workflows/', 'pixi.toml', 'CUSTOM_INSTRUCTIONS.txt', '.env.example', '.gitignore'],
+    installed: ['.gemini/skills/', 'AGENTS.md', 'GEMINI.md', 'REVIEW.md', 'PROGRESS.md', 'LEARNINGS.md', 'scripts/', 'templates/', 'evals/cases/', '.github/workflows/', 'pixi.toml', 'CUSTOM_INSTRUCTIONS.txt', '.env.example', '.gitignore'],
     next_steps: [
-      'Push repo to GitHub (or sync into AI Studio Build)',
-      'Paste CUSTOM_INSTRUCTIONS.txt into AI Studio Advanced settings -> Custom instructions',
+      'Ensure CUSTOM_INSTRUCTIONS.txt is set in AI Studio Advanced settings -> System instructions -> Custom instructions',
       'Fill needed tokens in Settings -> Secrets (populated from .env.example)',
+      'Run Session 1 studio-bootstrap to create specs/ folders and pixi.lock before GitHub Sync',
     ],
   };
 }

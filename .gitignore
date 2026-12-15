@@ -5,8 +5,14 @@ node_modules/
 .next/
 dist/
 coverage/
+__pycache__/
+*.pyc
 *.log
 .DS_Store
+
+# Keep Gemini Web skill zip bundles versioned for direct download
+!gemini-web-skills/dist/
+!gemini-web-skills/dist/*.zip
 
 # Secrets Vault (only .env.example is committed so AI Studio populates Settings -> Secrets)
 .env

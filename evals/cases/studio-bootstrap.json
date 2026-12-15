@@ -1,0 +1,15 @@
+{
+  "skill_name": "studio-bootstrap",
+  "trigger": {
+    "positive": [
+      { "prompt": "Bootstrap Session 1 workspace from SPEC.md, hydrate pixi.toml lockfile, and split specs/ folders for GitHub Sync", "top_k": 3 },
+      { "prompt": "Initialize AGENTS.md, REVIEW.md, PROGRESS.md, and setup-system.sh before any app coding starts", "top_k": 3 },
+      { "prompt": "Configure /tmp/studio-env and slice PROMPT.md files from Google Docs SPEC.md", "top_k": 3 }
+    ],
+    "negative": [
+      { "prompt": "Debug a failing Next.js API crash and fix sibling call sites", "owner": "studio-bug-fixer" },
+      { "prompt": "Audit Tailwind CSS contrast and Playwright mobile responsiveness on port 3000", "owner": "studio-ui-craft" }
+    ]
+  },
+  "evals": [{ "id": 1, "prompt": "Bootstrap Session 1 specs folders and pixi.lock using studio-bootstrap." }]
+}

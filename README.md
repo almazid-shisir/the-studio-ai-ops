@@ -1,26 +1,34 @@
-# the-studio-ai-ops
+# the-studio-ai-ops (v2 — MDM + Gemini Web + AI Studio Build Ecosystem)
 
-Spec-driven, anti-hallucination engineering overlay and skill pack designed natively for **Google AI Studio Build Mode** (`/app/applet/`, `.gemini/skills/`, `AGENTS.md`, `/tmp/studio-env` Pixi hydration, `playwright-cli` verification, and `16 GiB` GitHub Actions CI), paired with a local Antigravity/Gemini CLI prompt generator (`studio-prompt-master`).
+Full-cycle AI-driven software engineering ecosystem combining **Gemini Web Pro** (`@intake-architect` → `@system-architect` ⇄ `@repo-scout` → Google Docs `SPEC.md`) with **Google AI Studio Build** (`7` MDM execution/verification `.gemini/skills/`, deterministic `prebuild` + `floor-guard.mjs` + `checks-before-coding.mjs` hooks, `/tmp/studio-env` Pixi lock hydration, `uid=0` root `setup-system.sh`, `playwright-cli` live verification, and `16 GiB` GitHub Actions CI).
 
-## Architecture Workflow
+👉 **[Read the complete step-by-step Bangla & Technical Workflow Guide (`WORKFLOW_GUIDE.md`)](WORKFLOW_GUIDE.md)**
 
-1. **Local Architect (`studio-prompt-master`):** Give your 1–2 page raw idea to `studio-prompt-master` locally (`~/.gemini/config/skills/studio-prompt-master/SKILL.md`). It resolves `Framework` (`Next.js`, `React`, `XR Blocks`, `Android`), `Persistence` (`Firebase`, `Cloud SQL`), `Auth` (`1P` vs `3P OAuth`), and `pixi.toml` needs, then outputs a **Staged AI Studio Prompt Pack**.
-2. **Non-Invasive Overlay Setup:** Apply `the-studio-ai-ops` into your target repo without overwriting AI Studio's framework `package.json`:
+---
+
+## Architecture Overview
+
+1. **Stage 1 — Gemini Web (`gemini-web-skills/dist/*.zip`):**
+   - `intake-architect.zip`: Raw messy Bangla/English voice dump → clean Bangla mirror → `Yes` → structured English JSON Engineering Brief.
+   - `system-architect.zip`: Critical failure-mode debate in Bangla + recursive `@repo-scout` prompts → `"ঠিক আছে এখন ফাইনাল"` → complete English `SPEC.md` in Google Docs + AI Studio `Custom instructions` + `Session 1 Launch Prompt`.
+   - `repo-scout.zip` *(Gemini Spark)*: Zero-dependency Python 3.11 parallel OSS scout (`deps.dev`, `ecosyste.ms`, `npm`, `pypi`, `crates`, `osv.dev`, `raw.githubusercontent.com`) with zero license filtering.
+
+2. **Stage 2 — AI Studio Session 1 (One-Line Public Bootstrap + `specs/` Split + GitHub Sync):**
+   Inside any brand-new AI Studio `Next.js` or `React` app, inject the full harness non-destructively:
    ```bash
-   node scripts/init-project.mjs /path/to/target-repo --install-local-skill
+   curl -fsSL https://raw.githubusercontent.com/almazid-shisir/the-studio-ai-ops/main/scripts/bootstrap.sh | bash
    ```
-3. **AI Studio Settings (Once per Project):**
-   - Paste [CUSTOM_INSTRUCTIONS.txt](CUSTOM_INSTRUCTIONS.txt) into **Advanced settings → System instructions → Custom instructions**.
-   - Fill token placeholders from `.env.example` in **Settings → Secrets** (`GEMINI_API_KEY` and `APP_URL` are auto-injected).
-4. **Prompt 1 (Spec-Only Stop Gate):** Hydrates `pixi.toml` binaries cleanly into `/tmp/studio-env` via `scripts/run-env.sh`, runs `scripts/oss-fetch.mjs` (14 OSS registries, zero license checks), writes `AGENTS.md`, `segments/`, `_contracts/`, and `.planning/`, and **stops** before editing `app/` or `src/`.
-5. **Prompt 1.5 (Zero-History Goldfish Audit):** Audit specs statelessly via `node scripts/goldfish-audit.mjs` (`GEMINI_API_KEY`) or a fresh AI Studio chat tab, then click **GitHub Sync**.
-6. **Prompts 2..N (Segment Build + Verify):** Build one segment per prompt, gated by `scripts/floor-guard.mjs`, `scripts/studio-gate.mjs --health-url http://127.0.0.1:3000`, `tsc`, `lint`, and headless `playwright-cli`, then click **GitHub Sync** to run `.github/workflows/ci.yml` (`16 GiB` runner).
+   Session 1 configures `pixi.toml` -> `pixi.lock` (`scripts/run-env.sh`), OS root packages (`scripts/setup-system.sh`), `AGENTS.md` + `GEMINI.md` parity, `REVIEW.md` triggers, `PROGRESS.md`, and vertical `specs/01..NN-<slice>/{SPEC.md,PROMPT.md}`, then stops before `app/`/`src/` for **GitHub Sync**.
 
-## Verification
+3. **Stage 3 — AI Studio Session 2..N (Fresh GitHub-Imported Feature Builders):**
+   - `.gemini/skills/`: `studio-bootstrap`, `studio-feature-builder`, `studio-bug-fixer`, `studio-ui-craft`, `studio-simplify`, `studio-code-review`, `studio-claim-verifier` (distilled from `anefzaoui/ai-rulebook` & `agent-prompt-book`).
+   - **Mechanical Hooks:** `scripts/checks-before-coding.mjs` (`REVIEW.md` triggers), `scripts/floor-guard.mjs` (catch `@ts-ignore`, `.skip`, `// TODO:`, `// ... rest of`, private keys, `/home/...` leaks, invisible control chars, `NEXT_PUBLIC_*` secrets, `req.headers.host` redirects, `SameSite=None` + `Partitioned` cookies), `scripts/studio-gate.mjs`, and `package.json` `prebuild` + `ops:verify`.
+   - **Cloud CI (`.github/workflows/ci.yml`):** Offloads full `16 GiB RAM` `npm run build`, typecheck, lint, tests, and gate verification on every GitHub Sync.
 
+---
+
+## Verification (This Harness Repo)
 ```bash
-npm test
-npm run eval
-npm run floor
-npm run gate
+npm run ops:verify
+python3 -m unittest discover -s gemini-web-skills/tests -p "test_*.py" -v
 ```

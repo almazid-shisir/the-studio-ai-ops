@@ -1,0 +1,15 @@
+{
+  "skill_name": "studio-ui-craft",
+  "trigger": {
+    "positive": [
+      { "prompt": "Build accessible Tailwind frontend UI components with CSS design tokens, loading and error states, and no mock data", "top_k": 3 },
+      { "prompt": "Audit responsive layout across desktop and mobile viewports on http://localhost:3000 with playwright-cli", "top_k": 3 },
+      { "prompt": "Polish visual dashboard theme, semantic aria-labels, and real rendered UI screens", "top_k": 3 }
+    ],
+    "negative": [
+      { "prompt": "Run 6-axis code review auditing OAuth iframe cookies and NEXT_PUBLIC_ secret leaks", "owner": "studio-code-review" },
+      { "prompt": "Hydrate pixi.toml lockfile in Session 1 without touching app code", "owner": "studio-bootstrap" }
+    ]
+  },
+  "evals": [{ "id": 1, "prompt": "Implement dashboard theme and Playwright mobile audit using studio-ui-craft." }]
+}

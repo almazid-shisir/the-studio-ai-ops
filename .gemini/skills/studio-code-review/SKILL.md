@@ -1,35 +1,43 @@
 ---
 name: studio-code-review
-description: Performs 6-axis code and security review including AI Studio Nginx proxy, APP_URL, OAuth iframe cookies, and NEXT_PUBLIC_ leak checks. Use before pushing segments, merging branches, or reviewing auth, API, and DB changes.
+description: Performs an independent read-only 6-axis code and security review auditing diffs against AGENTS.md and REVIEW.md checklists, test validity, realistic hostile inputs, Nginx APP_URL proxy safety, SameSite=None OAuth iframe cookies, Origin CSRF checks, and NEXT_PUBLIC_ secret leaks. Use when reviewing completed slices, auth/API routes, or pre-merge diffs.
 ---
 
-# Studio Code Review (6-Axis Security & Proxy Audit)
+# Studio Code Review (Independent MDM 6-Axis & Security Audit)
 
 ## Overview
-Audits implemented code across Correctness, Readability, Architecture, Security, Performance, and **AI Studio Runtime Invariants** (`port 3000`, `process.env.APP_URL`, `SameSite=None`, secret isolation).
+Distilled from AI Rulebook's `code-reviewer` and `security-reviewer` mandates: treats every completed diff or slice as untrusted until verified line-by-line against `AGENTS.md`, `REVIEW.md` checklist triggers, test validity, realistic hostile inputs, and Google AI Studio runtime invariants (`:3000`, `APP_URL`, `SameSite=None`, secret isolation).
 
 ## When to Use
-- Before pushing `main` or `seg-*` branches to GitHub
-- Whenever implementing `/api/*` routes, Firebase/Cloud SQL persistence, or 1P/3P OAuth authentication
-- **Do NOT use** uninspected `req.headers.host` redirects or `NEXT_PUBLIC_` server secrets.
+- After completing and simplifying a feature slice (`specs/0X-<slice>/`) or bug fix, before invoking `studio-claim-verifier`
+- Whenever reviewing `/api/*` endpoints, OAuth flows, database queries, file-path parsing, or pre-push diffs
+- **Do NOT use** to silently edit files while reviewing—read-only judge first; report findings strictly before fixing!
 
 ## Workflow
-1. Inspect `AGENTS.md`, target `SPEC.md`, `CONSTRAINTS.md`, and changed source files (reading tests first).
-2. Execute `node scripts/floor-guard.mjs --all` to verify zero suppressions (`@ts-ignore`, `.skip`), zero `NEXT_PUBLIC_` secret leaks, zero `Partitioned` + `SameSite=None` cookies, and zero `req.headers.host` redirects.
-3. Verify 3P OAuth popups use `window.open(providerAuthUrl)` directly, check `Origin === new URL(process.env.APP_URL).origin` on state-mutating cookie endpoints, and keep `GEMINI_API_KEY` server-only.
-4. Classify findings as `[Blocker]`, `[Major]`, or `[Nit]` with exact `file:line` citations.
+1. **Load Base Rules & Checklist First:**
+   - Read `AGENTS.md`, `specs/00-architecture.md`, `specs/0X-<slice>/SPEC.md`, and run `node scripts/checks-before-coding.mjs <changed_paths>` to load all triggered `REVIEW.md` gates.
+2. **Verify Static Security & Anti-Slop Gates:**
+   - Run `node scripts/floor-guard.mjs --all` to catch suppressions, `.skip`, `// TODO:`, invisible Unicode control chars, secret patterns, `req.headers.host` redirects, and `Partitioned` cookies.
+3. **Trace Code Paths & Test Validity (`No Trusting Green Blindly`):**
+   - Inspect error paths, realistic hostile inputs (`..` traversal, `&` query params, empty payloads, invalid `Origin` headers, slow/403 upstream responses), and producer-consumer schema alignment.
+   - Audit tests themselves: *would each test ACTUALLY fail if the production logic were broken?* Flag tautological tests or mocked happy-path-only assertions.
+   - Audit AI Studio Auth/Proxy rules: `process.env.APP_URL` for `redirect_uri`, `window.open(providerAuthUrl)` directly, `HttpOnly; Secure; SameSite=None` (NEVER `Partitioned`), constant-time `state` cookie, and `Origin === new URL(process.env.APP_URL).origin` on state-mutating endpoints.
+4. **Deliver Ranked Verdict:**
+   - Verdict: `PASS` | `CHANGES NEEDED` with exact `file:line`, failure scenario, severity (`[Blocker]`, `[Major]`, `[Nit]`), and smallest fix—repeated pattern listed once with all locations.
 
 ## Common Rationalizations
 | Rationalization | Reality |
 |---|---|
-| "request.nextUrl.origin works locally so OAuth redirect is fine" | Behind AI Studio Nginx `:8080 -> :3000`, `req.headers.host` resolves to `http://localhost:3000` and breaks production OAuth. |
-| "Adding Partitioned makes Chrome third-party iframe cookies safer" | `Partitioned` (CHIPS) breaks cookie sharing between top-level OAuth popups and the preview iframe. |
+| "Tests are green so the review can just skim imports" | Weak tests pass broken logic; MDM review explicitly tests whether unit tests would fail when production logic breaks and traces every secret path end-to-end. |
+| "I noticed an issue so I'll patch and approve in the same breath" | Builder != Judge. Report exact findings cleanly first, fix carefully, then re-verify cleanly. |
 
 ## Red Flags
-- `NEXT_PUBLIC_GEMINI_API_KEY` or server secrets exposed to browser bundles
-- Unchecked `POST`/`DELETE` cookie endpoints missing `Origin` verification
-- Silent `catch {}` blocks or unvalidated file/SQL inputs
+- `NEXT_PUBLIC_GEMINI_API_KEY`, private keys, or personal `/home/...` paths anywhere in source
+- Unvalidated `req.headers.host` / `nextUrl.origin` in OAuth or webhook URLs
+- Cookie mutations (`POST`/`PUT`/`PATCH`/`DELETE`) missing `Origin` CSRF validation
+- Tests mocking away the exact behavior being verified
 
 ## Verification
+- [ ] Triggered `REVIEW.md` items evaluated line-by-line against current code on disk
 - [ ] `node scripts/floor-guard.mjs --all` exited `0`
-- [ ] Zero `[Blocker]` findings remain across all 6 review axes
+- [ ] Zero unresolved `[Blocker]` or `[Major]` security/correctness issues remain

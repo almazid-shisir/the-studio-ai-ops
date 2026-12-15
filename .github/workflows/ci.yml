@@ -2,7 +2,7 @@ name: Studio Cloud Factory CI
 
 on:
   push:
-    branches: [main, 'seg-*']
+    branches: [main, 'seg-*', 'slice-*']
   pull_request:
 
 jobs:

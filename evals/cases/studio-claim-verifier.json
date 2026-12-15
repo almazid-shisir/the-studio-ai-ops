@@ -1,0 +1,15 @@
+{
+  "skill_name": "studio-claim-verifier",
+  "trigger": {
+    "positive": [
+      { "prompt": "Falsify completion claims against the live app, run MDM Self-Audit, floor-guard, studio-gate, curl probes, and playwright-cli", "top_k": 3 },
+      { "prompt": "Run final realistic hostile input verification on port 3000 and stamp Verified / Not verified receipts before GitHub Sync", "top_k": 3 },
+      { "prompt": "Verify server and browser checks cleanly after final edit before pushing branch", "top_k": 3 }
+    ],
+    "negative": [
+      { "prompt": "Bootstrap Session 1 specs folders and pixi.lock without touching src code", "owner": "studio-bootstrap" },
+      { "prompt": "Simplify nested code and remove dead shims after tests pass", "owner": "studio-simplify" }
+    ]
+  },
+  "evals": [{ "id": 1, "prompt": "Verify live server claims and generate Verified stamp using studio-claim-verifier." }]
+}
