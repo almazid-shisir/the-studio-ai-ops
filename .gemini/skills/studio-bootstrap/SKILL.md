@@ -22,8 +22,8 @@ Converts a finalized `SPEC.md` (exported from Gemini Web `@system-architect`) in
    - NEVER zip or commit `.pixi/` or multi-MB binaries into Git (protects GitHub 100 MB limit and container RAM).
 3. **Root OS Packages, Vite Port & Test/Lint Runner Setup:**
    - If `SPEC.md` requires Debian libraries, add them to `scripts/setup-system.sh` (non-interactive + `apt-get clean`) and run `bash scripts/setup-system.sh`.
-   - For React/Vite apps, pin `server: { host: '127.0.0.1', port: 3000 }` in `vite.config.*`. For Next.js apps using Server Actions, note `serverActions.allowedOrigins` from `APP_URL` host.
-   - Install `vitest` (and `eslint` if missing) as `devDependency` and configure `"test": "vitest run --passWithNoTests --maxWorkers=1"` and `"lint": "eslint ."` cleanly. Create/update non-interactive ESLint config (`.eslintrc.json` or `eslint.config.*`) ignoring `.gemini/**`, `scripts/**`, and `.pixi/**` so `npm run lint` and `npm test` run cleanly without interactive prompts.
+   - For React/Vite apps, **MERGE** (do NOT overwrite) `vite.config.*`: preserve AI Studio's `copy-unbundled-src-assets` plugin, `server.hmr: process.env.DISABLE_HMR !== 'true'`, `server.watch: process.env.DISABLE_HMR === 'true' ? null : {}`, and the starter `"dev": "vite --port=3000 --host=0.0.0.0"` script. For Next.js apps using Server Actions, note `serverActions.allowedOrigins` from `APP_URL` host.
+   - Install `vitest` (and `eslint` if missing) as `devDependency` and configure `"test": "vitest run --passWithNoTests --maxWorkers=1"`. **Preserve starter `"lint": "tsc --noEmit"`**—when adding ESLint, set `"lint": "tsc --noEmit && eslint ."` (never drop `tsc --noEmit`). Create/update non-interactive ESLint config (`.eslintrc.json` or `eslint.config.*`) ignoring `.gemini/**`, `scripts/**`, and `.pixi/**`. If the starter ships `bun.lock` / `bun.lockb`, keep it committed (AI Studio uses `bun` natively and `.github/workflows/ci.yml` detects it automatically).
    - If `SPEC.md` uses `Cloud SQL (Postgres + Drizzle)`, install `@electric-sql/pglite` as a devDependency for throwaway local tests and uncomment BOTH `services: postgres:` AND `DATABASE_URL` inside `.github/workflows/ci.yml`.
 4. **Scaffold Persistent Constitutional Docs:**
    - Update `AGENTS.md` (Project Snapshot, stack, port `3000`, `APP_URL`, fail-closed `Origin` rule, `window.open('/api/auth/start')` OAuth fallback) and run `node scripts/studio-gate.mjs --sync-rules` to sync `GEMINI.md`.
@@ -47,6 +47,8 @@ Converts a finalized `SPEC.md` (exported from Gemini Web `@system-architect`) in
 - Touching `app/**` or `src/**` during Session 1 bootstrap
 - Installing OS `apt-get` packages ad-hoc without recording them in `scripts/setup-system.sh` (disappears on container recycle!)
 - Leaving `GEMINI.md` out of sync with `AGENTS.md`
+- Overwriting `vite.config.*` and removing `copy-unbundled-src-assets` or `DISABLE_HMR` `hmr`/`watch` guards
+- Dropping starter `tsc --noEmit` from `"lint"` or touching platform ports `:8080`/`:8000`, `/etc/nginx/`, `/app/start.sh`, or `__SECURE-aistudio_*` cookies
 
 ## Verification
 - [ ] `pixi.lock`, `AGENTS.md`, `GEMINI.md`, `REVIEW.md`, `PROGRESS.md`, `specs/00-architecture.md`, and `specs/01..NN-<slice>/{SPEC.md,PROMPT.md}` exist on disk

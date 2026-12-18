@@ -37,8 +37,12 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Setup Bun (only when bun.lock or bun.lockb exists)
+        if: hashFiles('bun.lock', 'bun.lockb') != ''
+        uses: oven-sh/setup-bun@v2
+
       - name: Cache npm (only when package-lock.json exists)
-        if: hashFiles('package-lock.json') != ''
+        if: hashFiles('bun.lock', 'bun.lockb') == '' && hashFiles('package-lock.json') != ''
         uses: actions/cache@v4
         with:
           path: ~/.npm
@@ -56,12 +60,16 @@ jobs:
           bash scripts/run-env.sh --sync-only
           if [ -d "$PWD/.pixi/envs/default/bin" ]; then echo "$PWD/.pixi/envs/default/bin" >> "$GITHUB_PATH"; fi
 
-      - name: Install Node dependencies (when lockfile exists)
-        if: hashFiles('package-lock.json') != ''
+      - name: Install Bun dependencies (when bun.lock or bun.lockb exists)
+        if: hashFiles('bun.lock', 'bun.lockb') != ''
+        run: bun install --frozen-lockfile
+
+      - name: Install Node dependencies (when package-lock.json exists)
+        if: hashFiles('bun.lock', 'bun.lockb') == '' && hashFiles('package-lock.json') != ''
         run: npm ci
 
       - name: Install Node dependencies fallback
-        if: hashFiles('package-lock.json') == '' && hashFiles('package.json') != ''
+        if: hashFiles('bun.lock', 'bun.lockb') == '' && hashFiles('package-lock.json') == '' && hashFiles('package.json') != ''
         run: npm install
 
       - name: Floor Guard & Studio Gate
